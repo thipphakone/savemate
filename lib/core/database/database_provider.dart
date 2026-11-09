@@ -1,0 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'app_database.dart';
+
+final databaseProvider = Provider<AppDatabase>((ref) {
+  final database = AppDatabase();
+
+  // Close the database when the provider is disposed.
+  ref.onDispose(() {
+    database.close();
+  });
+
+  return database;
+});
