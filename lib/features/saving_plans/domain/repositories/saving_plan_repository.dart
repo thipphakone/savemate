@@ -4,6 +4,9 @@ abstract interface class SavingPlanRepository {
   // Create a new saving plan.
   Future<void> create(SavingPlan plan);
 
+  // Extend the upcoming occurrence window for all non-archived plans.
+  Future<void> refreshUpcomingOccurrences({required String timezoneId});
+
   // Update an existing saving plan.
   // The implementation must preserve historical occurrences
   // and update affected future occurrences atomically.
@@ -11,6 +14,12 @@ abstract interface class SavingPlanRepository {
 
   // Archive a plan without deleting its history.
   Future<void> archive(String id);
+
+  // Pause without deleting occurrences already generated.
+  Future<void> pause(String id);
+
+  // Resume and fill the current rolling window without duplicating dates.
+  Future<void> resume(String id, {required String timezoneId});
 
   // Retrieve all plans.
   // Archived plans are excluded by default.

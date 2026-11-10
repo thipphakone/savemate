@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../../core/database/app_database.dart' as db;
 import '../models/saving_plan_model.dart';
@@ -8,18 +9,132 @@ class SavingPlanLocalDataSource {
 
   SavingPlanLocalDataSource(this.database);
 
-  // Insert a new saving plan.
-  Future<void> insert(SavingPlanModel model) async {
-    await database.into(database.savingPlans).insert(model.toCompanion());
+  // Insert a plan and its initial occurrences atomically.
+  Future<void> insertWithOccurrences(
+    SavingPlanModel model,
+    List<DateTime> scheduledDates,
+  ) async {
+    await database.transaction(() async {
+      await database.into(database.savingPlans).insert(model.toCompanion());
+
+      if (scheduledDates.isEmpty) return;
+
+      final occurrences = scheduledDates.map((date) {
+        return db.SavingOccurrencesCompanion.insert(
+          id: const Uuid().v4(),
+          planId: model.id,
+          scheduledDate: _formatDate(date),
+          plannedAmountMinor: model.amountMinor,
+          currencyCode: model.currencyCode,
+        );
+      }).toList();
+
+      await database.batch((batch) {
+        batch.insertAll(
+          database.savingOccurrences,
+          occurrences,
+          mode: InsertMode.insertOrIgnore,
+        );
+      });
+    });
   }
 
-  // Update an existing saving plan.
-  Future<bool> update(SavingPlanModel model) async {
-    final rowsAffected = await (database.update(
-      database.savingPlans,
-    )..where((table) => table.id.equals(model.id))).write(model.toCompanion());
+  // Add dates to an existing plan without duplicating its occurrences.
+  Future<void> insertOccurrencesIfMissing(
+    SavingPlanModel model,
+    List<DateTime> scheduledDates,
+  ) async {
+    if (scheduledDates.isEmpty) return;
 
-    return rowsAffected > 0;
+    final occurrences = scheduledDates.map((date) {
+      return db.SavingOccurrencesCompanion.insert(
+        id: const Uuid().v4(),
+        planId: model.id,
+        scheduledDate: _formatDate(date),
+        plannedAmountMinor: model.amountMinor,
+        currencyCode: model.currencyCode,
+      );
+    }).toList();
+
+    await database.batch((batch) {
+      batch.insertAll(
+        database.savingOccurrences,
+        occurrences,
+        mode: InsertMode.insertOrIgnore,
+      );
+    });
+  }
+
+  String _formatDate(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$year-$month-$day';
+  }
+
+  // Update a plan and reconcile only future occurrences without savings.
+  Future<bool> updateWithOccurrences(
+    SavingPlanModel model, {
+    required String today,
+    required List<DateTime> scheduledDates,
+    required bool insertMissing,
+  }) async {
+    return database.transaction(() async {
+      final rowsAffected =
+          await (database.update(database.savingPlans)
+                ..where((table) => table.id.equals(model.id)))
+              .write(model.toCompanion());
+
+      if (rowsAffected == 0) return false;
+
+      final occurrenceRows =
+          database.select(database.savingOccurrences).join([
+            leftOuterJoin(
+              database.savings,
+              database.savings.occurrenceId.equalsExp(
+                database.savingOccurrences.id,
+              ),
+            ),
+          ])..where(
+            database.savingOccurrences.planId.equals(model.id) &
+                database.savingOccurrences.scheduledDate.isBiggerOrEqualValue(
+                  today,
+                ),
+          );
+      final existingRows = await occurrenceRows.get();
+      final datesToInsert = scheduledDates.map(_formatDate).toSet();
+
+      for (final row in existingRows) {
+        final occurrence = row.readTable(database.savingOccurrences);
+        final saving = row.readTableOrNull(database.savings);
+
+        if (saving != null) continue;
+
+        if (datesToInsert.remove(occurrence.scheduledDate)) {
+          await (database.update(
+            database.savingOccurrences,
+          )..where((table) => table.id.equals(occurrence.id))).write(
+            db.SavingOccurrencesCompanion(
+              plannedAmountMinor: Value(model.amountMinor),
+              currencyCode: Value(model.currencyCode),
+            ),
+          );
+        } else {
+          await (database.delete(
+            database.savingOccurrences,
+          )..where((table) => table.id.equals(occurrence.id))).go();
+        }
+      }
+
+      if (insertMissing && datesToInsert.isNotEmpty) {
+        await insertOccurrencesIfMissing(
+          model,
+          datesToInsert.map(DateTime.parse).toList(),
+        );
+      }
+
+      return true;
+    });
   }
 
   // Archive a plan without deleting its history.
@@ -35,6 +150,48 @@ class SavingPlanLocalDataSource {
         );
 
     return rowsAffected > 0;
+  }
+
+  // Keep the stored device timezone current for all non-archived plans.
+  Future<void> updateDeviceTimezone(String timezoneId) async {
+    await (database.update(database.savingPlans)
+          ..where((table) => table.status.equals('archived').not()))
+        .write(db.SavingPlansCompanion(timezoneId: Value(timezoneId)));
+  }
+
+  Future<bool> pause(String id, DateTime updatedAt) async {
+    final rowsAffected =
+        await (database.update(
+          database.savingPlans,
+        )..where((table) => table.id.equals(id))).write(
+          db.SavingPlansCompanion(
+            status: const Value('paused'),
+            updatedAt: Value(updatedAt),
+          ),
+        );
+    return rowsAffected > 0;
+  }
+
+  Future<bool> resumeWithOccurrences(
+    SavingPlanModel model,
+    List<DateTime> scheduledDates,
+  ) async {
+    return database.transaction(() async {
+      final rowsAffected =
+          await (database.update(
+            database.savingPlans,
+          )..where((table) => table.id.equals(model.id))).write(
+            db.SavingPlansCompanion(
+              status: const Value('active'),
+              timezoneId: Value(model.timezoneId),
+              updatedAt: Value(model.updatedAt),
+            ),
+          );
+      if (rowsAffected == 0) return false;
+
+      await insertOccurrencesIfMissing(model, scheduledDates);
+      return true;
+    });
   }
 
   // Retrieve all plans.

@@ -1,0 +1,393 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../core/utils/currency_amount.dart';
+import '../domain/entities/saving_plan.dart';
+import 'providers/saving_plan_providers.dart';
+
+class SavingPlanFormPage extends ConsumerStatefulWidget {
+  const SavingPlanFormPage({super.key, this.initialPlan});
+
+  final SavingPlan? initialPlan;
+
+  @override
+  ConsumerState<SavingPlanFormPage> createState() => _SavingPlanFormPageState();
+}
+
+class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _amountController;
+  late final TextEditingController _intervalController;
+  late final TextEditingController _dayController;
+  late final TextEditingController _monthController;
+  late final TextEditingController _yearDayController;
+
+  late SavingFrequency _frequency;
+  late String _currencyCode;
+  late DateTime _startDate;
+  DateTime? _endDate;
+  late Set<int> _weekdays;
+  bool _isSaving = false;
+
+  bool get _isEditing => widget.initialPlan != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final plan = widget.initialPlan;
+    _nameController = TextEditingController(text: plan?.name ?? '');
+    _amountController = TextEditingController(
+      text: plan == null
+          ? ''
+          : formatMinorUnits(plan.amountMinor, plan.currencyCode),
+    );
+    _intervalController = TextEditingController(
+      text:
+          '${plan?.scheduleConfig?['interval'] ?? plan?.scheduleConfig?['intervalDays'] ?? 1}',
+    );
+    _dayController = TextEditingController(
+      text: '${plan?.scheduleConfig?['dayOfMonth'] ?? 1}',
+    );
+    _monthController = TextEditingController(
+      text: '${plan?.scheduleConfig?['month'] ?? 1}',
+    );
+    _yearDayController = TextEditingController(
+      text: '${plan?.scheduleConfig?['day'] ?? 1}',
+    );
+    _frequency = plan?.frequency ?? SavingFrequency.daily;
+    _currencyCode = plan?.currencyCode ?? 'LAK';
+    _startDate = plan == null
+        ? _dateOnly(DateTime.now())
+        : DateTime.parse(plan.startDate);
+    _endDate = plan?.endDate == null ? null : DateTime.parse(plan!.endDate!);
+    final selectedDays = plan?.scheduleConfig?['daysOfWeek'];
+    _weekdays = selectedDays is List
+        ? selectedDays.whereType<int>().toSet()
+        : {DateTime.monday};
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _amountController.dispose();
+    _intervalController.dispose();
+    _dayController.dispose();
+    _monthController.dispose();
+    _yearDayController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isEditing ? 'Edit saving plan' : 'New saving plan'),
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            TextFormField(
+              controller: _nameController,
+              decoration: const InputDecoration(labelText: 'Plan name'),
+              textCapitalization: TextCapitalization.sentences,
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Enter a plan name.'
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _amountController,
+                    decoration: InputDecoration(
+                      labelText: 'Amount',
+                      helperText: 'Enter the amount in $_currencyCode',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: (value) =>
+                        parseMinorUnits(value ?? '', _currencyCode) == null
+                        ? 'Enter a positive amount with up to ${currencyExponents[_currencyCode]} decimal places.'
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 110,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _currencyCode,
+                    decoration: const InputDecoration(labelText: 'Currency'),
+                    items: currencyExponents.keys
+                        .map(
+                          (code) =>
+                              DropdownMenuItem(value: code, child: Text(code)),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) setState(() => _currencyCode = value);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<SavingFrequency>(
+              initialValue: _frequency,
+              decoration: const InputDecoration(labelText: 'Frequency'),
+              items: SavingFrequency.values
+                  .map(
+                    (frequency) => DropdownMenuItem(
+                      value: frequency,
+                      child: Text(_frequencyLabel(frequency)),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value != null) setState(() => _frequency = value);
+              },
+            ),
+            const SizedBox(height: 8),
+            ..._scheduleFields(),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Start date'),
+              subtitle: Text(_formatDate(_startDate)),
+              trailing: const Icon(Icons.calendar_month),
+              onTap: () => _pickDate(isStart: true),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('End date'),
+              subtitle: Text(
+                _endDate == null ? 'No end date' : _formatDate(_endDate!),
+              ),
+              trailing: _endDate == null
+                  ? const Icon(Icons.calendar_month)
+                  : IconButton(
+                      tooltip: 'Clear end date',
+                      onPressed: () => setState(() => _endDate = null),
+                      icon: const Icon(Icons.close),
+                    ),
+              onTap: () => _pickDate(isStart: false),
+            ),
+            if (_endDate != null && _endDate!.isBefore(_startDate))
+              const Text(
+                'End date must be on or after the start date.',
+                style: TextStyle(color: Colors.red),
+              ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _isSaving ? null : _save,
+              icon: _isSaving
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check),
+              label: Text(_isEditing ? 'Save changes' : 'Create plan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _scheduleFields() {
+    switch (_frequency) {
+      case SavingFrequency.daily:
+        return [_intervalField('Repeat every N days', allowOne: true)];
+      case SavingFrequency.custom:
+        return [_intervalField('Repeat every N days', allowOne: true)];
+      case SavingFrequency.weekly:
+        const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        return [
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text('Repeat on'),
+            ),
+          ),
+          Wrap(
+            spacing: 4,
+            children: [
+              for (var index = 0; index < labels.length; index++)
+                FilterChip(
+                  label: Text(labels[index]),
+                  selected: _weekdays.contains(index + 1),
+                  onSelected: (selected) => setState(() {
+                    if (selected) {
+                      _weekdays.add(index + 1);
+                    } else {
+                      _weekdays.remove(index + 1);
+                    }
+                  }),
+                ),
+            ],
+          ),
+          if (_weekdays.isEmpty)
+            const Text(
+              'Select at least one weekday.',
+              style: TextStyle(color: Colors.red),
+            ),
+        ];
+      case SavingFrequency.monthly:
+        return [
+          _numberField(_dayController, 'Day of month (1–31)', 1, 31),
+          const Text('Months with fewer days use their last calendar day.'),
+        ];
+      case SavingFrequency.yearly:
+        return [
+          _numberField(_monthController, 'Month (1–12)', 1, 12),
+          _numberField(_yearDayController, 'Day (1–31)', 1, 31),
+          const Text('Invalid calendar dates use the last day of that month.'),
+        ];
+    }
+  }
+
+  Widget _intervalField(String label, {required bool allowOne}) {
+    return TextFormField(
+      controller: _intervalController,
+      decoration: InputDecoration(labelText: label),
+      keyboardType: TextInputType.number,
+      validator: (value) {
+        final interval = int.tryParse(value ?? '');
+        if (interval == null || interval < 1) {
+          return 'Enter a positive whole number.';
+        }
+        if (!allowOne && interval < 2) {
+          return 'Custom interval must be at least 2 days.';
+        }
+        return null;
+      },
+    );
+  }
+
+  Widget _numberField(
+    TextEditingController controller,
+    String label,
+    int minimum,
+    int maximum,
+  ) {
+    return TextFormField(
+      controller: controller,
+      decoration: InputDecoration(labelText: label),
+      keyboardType: TextInputType.number,
+      validator: (value) {
+        final number = int.tryParse(value ?? '');
+        return number == null || number < minimum || number > maximum
+            ? 'Enter a whole number from $minimum to $maximum.'
+            : null;
+      },
+    );
+  }
+
+  Future<void> _pickDate({required bool isStart}) async {
+    final current = isStart ? _startDate : (_endDate ?? _startDate);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (isStart) {
+        _startDate = _dateOnly(picked);
+      } else {
+        _endDate = _dateOnly(picked);
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_frequency == SavingFrequency.weekly && _weekdays.isEmpty) {
+      setState(() {});
+      return;
+    }
+    if (_endDate != null && _endDate!.isBefore(_startDate)) {
+      setState(() {});
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      final now = DateTime.now();
+      ref.invalidate(deviceTimezoneIdProvider);
+      final timezoneId = await ref.read(deviceTimezoneIdProvider.future);
+      final oldPlan = widget.initialPlan;
+      final scheduleConfig = switch (_frequency) {
+        SavingFrequency.daily => {
+          'interval': int.parse(_intervalController.text),
+        },
+        SavingFrequency.weekly => {'daysOfWeek': (_weekdays.toList()..sort())},
+        SavingFrequency.monthly => {
+          'dayOfMonth': int.parse(_dayController.text),
+        },
+        SavingFrequency.yearly => {
+          'month': int.parse(_monthController.text),
+          'day': int.parse(_yearDayController.text),
+        },
+        SavingFrequency.custom => {
+          'intervalDays': int.parse(_intervalController.text),
+        },
+      };
+      final plan = SavingPlan(
+        id: oldPlan?.id ?? const Uuid().v4(),
+        name: _nameController.text.trim(),
+        frequency: _frequency,
+        amountMinor: parseMinorUnits(_amountController.text, _currencyCode)!,
+        currencyCode: _currencyCode,
+        startDate: _formatDate(_startDate),
+        endDate: _endDate == null ? null : _formatDate(_endDate!),
+        scheduleConfig: scheduleConfig,
+        timezoneId: timezoneId,
+        status: oldPlan?.status ?? SavingPlanStatus.active,
+        createdAt: oldPlan?.createdAt ?? now,
+        updatedAt: now,
+      );
+
+      final repository = ref.read(savingPlanRepositoryProvider);
+      if (oldPlan == null) {
+        await repository.create(plan);
+      } else {
+        await repository.update(plan);
+      }
+      ref.invalidate(savingPlansProvider);
+      if (mounted) Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save the plan: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  String _frequencyLabel(SavingFrequency frequency) => switch (frequency) {
+    SavingFrequency.daily => 'Daily',
+    SavingFrequency.weekly => 'Weekly',
+    SavingFrequency.monthly => 'Monthly',
+    SavingFrequency.yearly => 'Yearly',
+    SavingFrequency.custom => 'Custom interval',
+  };
+
+  DateTime _dateOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  String _formatDate(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$month-$day';
+  }
+}

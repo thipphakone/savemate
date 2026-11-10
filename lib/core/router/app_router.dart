@@ -1,6 +1,9 @@
 import 'package:go_router/go_router.dart';
 
 import '../../features/dashboard/presentation/dashboard_page.dart';
+import '../../features/saving_plans/domain/entities/saving_plan.dart';
+import '../../features/saving_plans/presentation/saving_plan_form_page.dart';
+import '../../features/saving_plans/presentation/saving_plans_page.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/',
@@ -11,6 +14,24 @@ final appRouter = GoRouter(
       builder: (context, state) {
         return const DashboardPage();
       },
+    ),
+    GoRoute(
+      path: '/plans',
+      name: 'saving-plans',
+      builder: (context, state) => const SavingPlansPage(),
+      routes: [
+        GoRoute(
+          path: 'new',
+          name: 'new-saving-plan',
+          builder: (context, state) => const SavingPlanFormPage(),
+        ),
+        GoRoute(
+          path: ':planId/edit',
+          name: 'edit-saving-plan',
+          builder: (context, state) =>
+              SavingPlanFormPage(initialPlan: state.extra as SavingPlan?),
+        ),
+      ],
     ),
   ],
 );
