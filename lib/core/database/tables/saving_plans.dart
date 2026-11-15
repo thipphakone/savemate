@@ -31,6 +31,9 @@ class SavingPlans extends Table {
   // active, paused, archived
   TextColumn get status => text().withDefault(const Constant('active'))();
 
+  // Previous non-archived status, retained so archived plans can be restored.
+  TextColumn get statusBeforeArchive => text().nullable()();
+
   // Record timestamps
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 

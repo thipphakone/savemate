@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/utils/currency_amount.dart';
+import '../../savings/presentation/providers/savings_providers.dart';
 import '../domain/entities/saving_plan.dart';
 import 'providers/saving_plan_providers.dart';
 
@@ -107,7 +108,8 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
                     controller: _amountController,
                     decoration: InputDecoration(
                       labelText: 'Amount',
-                      helperText: 'Enter the amount in $_currencyCode',
+                      helperText:
+                          'Enter in $_currencyCode; use . for grouping and , for decimals.',
                     ),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
@@ -179,9 +181,9 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
               onTap: () => _pickDate(isStart: false),
             ),
             if (_endDate != null && _endDate!.isBefore(_startDate))
-              const Text(
+              Text(
                 'End date must be on or after the start date.',
-                style: TextStyle(color: Colors.red),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             const SizedBox(height: 20),
             FilledButton.icon(
@@ -234,20 +236,20 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
             ],
           ),
           if (_weekdays.isEmpty)
-            const Text(
+            Text(
               'Select at least one weekday.',
-              style: TextStyle(color: Colors.red),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
         ];
       case SavingFrequency.monthly:
         return [
-          _numberField(_dayController, 'Day of month (1–31)', 1, 31),
+          _numberField(_dayController, 'Day of month (1 to 31)', 1, 31),
           const Text('Months with fewer days use their last calendar day.'),
         ];
       case SavingFrequency.yearly:
         return [
-          _numberField(_monthController, 'Month (1–12)', 1, 12),
-          _numberField(_yearDayController, 'Day (1–31)', 1, 31),
+          _numberField(_monthController, 'Month (1 to 12)', 1, 12),
+          _numberField(_yearDayController, 'Day (1 to 31)', 1, 31),
           const Text('Invalid calendar dates use the last day of that month.'),
         ];
     }
@@ -363,6 +365,9 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
         await repository.update(plan);
       }
       ref.invalidate(savingPlansProvider);
+      if (oldPlan != null && oldPlan.name != plan.name) {
+        ref.invalidate(recentSavingActivitiesProvider);
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;

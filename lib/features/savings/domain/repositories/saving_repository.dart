@@ -1,5 +1,7 @@
 import '../entities/saving.dart';
 import '../entities/saving_goal_option.dart';
+import '../entities/recent_saving_activity.dart';
+import '../entities/saving_plan_total.dart';
 
 /// Local repository contract for Saving records.
 abstract interface class SavingRepository {
@@ -34,4 +36,13 @@ abstract interface class SavingRepository {
     required DateTime start,
     required DateTime endExclusive,
   });
+
+  /// Returns the actual saved minor-unit total, independently for each currency.
+  Future<Map<String, int>> getTotalsByCurrency();
+
+  /// Returns actual totals grouped by plan and Saving currency.
+  Future<List<SavingPlanTotal>> getTotalsByPlan();
+
+  /// Returns recent actual Saving records with plan and occurrence context.
+  Future<List<RecentSavingActivity>> getRecentActivities({required int limit});
 }

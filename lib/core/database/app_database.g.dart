@@ -118,6 +118,17 @@ class $SavingPlansTable extends SavingPlans
     requiredDuringInsert: false,
     defaultValue: const Constant('active'),
   );
+  static const VerificationMeta _statusBeforeArchiveMeta =
+      const VerificationMeta('statusBeforeArchive');
+  @override
+  late final GeneratedColumn<String> statusBeforeArchive =
+      GeneratedColumn<String>(
+        'status_before_archive',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -154,6 +165,7 @@ class $SavingPlansTable extends SavingPlans
     scheduleConfig,
     timezoneId,
     status,
+    statusBeforeArchive,
     createdAt,
     updatedAt,
   ];
@@ -249,6 +261,15 @@ class $SavingPlansTable extends SavingPlans
         status.isAcceptableOrUnknown(data['status']!, _statusMeta),
       );
     }
+    if (data.containsKey('status_before_archive')) {
+      context.handle(
+        _statusBeforeArchiveMeta,
+        statusBeforeArchive.isAcceptableOrUnknown(
+          data['status_before_archive']!,
+          _statusBeforeArchiveMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -310,6 +331,10 @@ class $SavingPlansTable extends SavingPlans
         DriftSqlType.string,
         data['${effectivePrefix}status'],
       )!,
+      statusBeforeArchive: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status_before_archive'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -338,6 +363,7 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
   final String? scheduleConfig;
   final String timezoneId;
   final String status;
+  final String? statusBeforeArchive;
   final DateTime createdAt;
   final DateTime updatedAt;
   const SavingPlan({
@@ -351,6 +377,7 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
     this.scheduleConfig,
     required this.timezoneId,
     required this.status,
+    this.statusBeforeArchive,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -371,6 +398,9 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
     }
     map['timezone_id'] = Variable<String>(timezoneId);
     map['status'] = Variable<String>(status);
+    if (!nullToAbsent || statusBeforeArchive != null) {
+      map['status_before_archive'] = Variable<String>(statusBeforeArchive);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -392,6 +422,9 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
           : Value(scheduleConfig),
       timezoneId: Value(timezoneId),
       status: Value(status),
+      statusBeforeArchive: statusBeforeArchive == null && nullToAbsent
+          ? const Value.absent()
+          : Value(statusBeforeArchive),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -413,6 +446,9 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
       scheduleConfig: serializer.fromJson<String?>(json['scheduleConfig']),
       timezoneId: serializer.fromJson<String>(json['timezoneId']),
       status: serializer.fromJson<String>(json['status']),
+      statusBeforeArchive: serializer.fromJson<String?>(
+        json['statusBeforeArchive'],
+      ),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -431,6 +467,7 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
       'scheduleConfig': serializer.toJson<String?>(scheduleConfig),
       'timezoneId': serializer.toJson<String>(timezoneId),
       'status': serializer.toJson<String>(status),
+      'statusBeforeArchive': serializer.toJson<String?>(statusBeforeArchive),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -447,6 +484,7 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
     Value<String?> scheduleConfig = const Value.absent(),
     String? timezoneId,
     String? status,
+    Value<String?> statusBeforeArchive = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => SavingPlan(
@@ -462,6 +500,9 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
         : this.scheduleConfig,
     timezoneId: timezoneId ?? this.timezoneId,
     status: status ?? this.status,
+    statusBeforeArchive: statusBeforeArchive.present
+        ? statusBeforeArchive.value
+        : this.statusBeforeArchive,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -485,6 +526,9 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
           ? data.timezoneId.value
           : this.timezoneId,
       status: data.status.present ? data.status.value : this.status,
+      statusBeforeArchive: data.statusBeforeArchive.present
+          ? data.statusBeforeArchive.value
+          : this.statusBeforeArchive,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -503,6 +547,7 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
           ..write('scheduleConfig: $scheduleConfig, ')
           ..write('timezoneId: $timezoneId, ')
           ..write('status: $status, ')
+          ..write('statusBeforeArchive: $statusBeforeArchive, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -521,6 +566,7 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
     scheduleConfig,
     timezoneId,
     status,
+    statusBeforeArchive,
     createdAt,
     updatedAt,
   );
@@ -538,6 +584,7 @@ class SavingPlan extends DataClass implements Insertable<SavingPlan> {
           other.scheduleConfig == this.scheduleConfig &&
           other.timezoneId == this.timezoneId &&
           other.status == this.status &&
+          other.statusBeforeArchive == this.statusBeforeArchive &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -553,6 +600,7 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
   final Value<String?> scheduleConfig;
   final Value<String> timezoneId;
   final Value<String> status;
+  final Value<String?> statusBeforeArchive;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -567,6 +615,7 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
     this.scheduleConfig = const Value.absent(),
     this.timezoneId = const Value.absent(),
     this.status = const Value.absent(),
+    this.statusBeforeArchive = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -582,6 +631,7 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
     this.scheduleConfig = const Value.absent(),
     required String timezoneId,
     this.status = const Value.absent(),
+    this.statusBeforeArchive = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -603,6 +653,7 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
     Expression<String>? scheduleConfig,
     Expression<String>? timezoneId,
     Expression<String>? status,
+    Expression<String>? statusBeforeArchive,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -618,6 +669,8 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
       if (scheduleConfig != null) 'schedule_config': scheduleConfig,
       if (timezoneId != null) 'timezone_id': timezoneId,
       if (status != null) 'status': status,
+      if (statusBeforeArchive != null)
+        'status_before_archive': statusBeforeArchive,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -635,6 +688,7 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
     Value<String?>? scheduleConfig,
     Value<String>? timezoneId,
     Value<String>? status,
+    Value<String?>? statusBeforeArchive,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
@@ -650,6 +704,7 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
       scheduleConfig: scheduleConfig ?? this.scheduleConfig,
       timezoneId: timezoneId ?? this.timezoneId,
       status: status ?? this.status,
+      statusBeforeArchive: statusBeforeArchive ?? this.statusBeforeArchive,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -689,6 +744,11 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
+    if (statusBeforeArchive.present) {
+      map['status_before_archive'] = Variable<String>(
+        statusBeforeArchive.value,
+      );
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -714,6 +774,7 @@ class SavingPlansCompanion extends UpdateCompanion<SavingPlan> {
           ..write('scheduleConfig: $scheduleConfig, ')
           ..write('timezoneId: $timezoneId, ')
           ..write('status: $status, ')
+          ..write('statusBeforeArchive: $statusBeforeArchive, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -2823,6 +2884,7 @@ typedef $$SavingPlansTableCreateCompanionBuilder =
       Value<String?> scheduleConfig,
       required String timezoneId,
       Value<String> status,
+      Value<String?> statusBeforeArchive,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -2839,6 +2901,7 @@ typedef $$SavingPlansTableUpdateCompanionBuilder =
       Value<String?> scheduleConfig,
       Value<String> timezoneId,
       Value<String> status,
+      Value<String?> statusBeforeArchive,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -2944,6 +3007,11 @@ class $$SavingPlansTableFilterComposer
 
   ColumnFilters<String> get status => $composableBuilder(
     column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get statusBeforeArchive => $composableBuilder(
+    column: $table.statusBeforeArchive,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3067,6 +3135,11 @@ class $$SavingPlansTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get statusBeforeArchive => $composableBuilder(
+    column: $table.statusBeforeArchive,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -3124,6 +3197,11 @@ class $$SavingPlansTableAnnotationComposer
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get statusBeforeArchive => $composableBuilder(
+    column: $table.statusBeforeArchive,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -3224,6 +3302,7 @@ class $$SavingPlansTableTableManager
                 Value<String?> scheduleConfig = const Value.absent(),
                 Value<String> timezoneId = const Value.absent(),
                 Value<String> status = const Value.absent(),
+                Value<String?> statusBeforeArchive = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -3238,6 +3317,7 @@ class $$SavingPlansTableTableManager
                 scheduleConfig: scheduleConfig,
                 timezoneId: timezoneId,
                 status: status,
+                statusBeforeArchive: statusBeforeArchive,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -3254,6 +3334,7 @@ class $$SavingPlansTableTableManager
                 Value<String?> scheduleConfig = const Value.absent(),
                 required String timezoneId,
                 Value<String> status = const Value.absent(),
+                Value<String?> statusBeforeArchive = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -3268,6 +3349,7 @@ class $$SavingPlansTableTableManager
                 scheduleConfig: scheduleConfig,
                 timezoneId: timezoneId,
                 status: status,
+                statusBeforeArchive: statusBeforeArchive,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,

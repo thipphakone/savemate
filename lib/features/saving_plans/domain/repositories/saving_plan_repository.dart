@@ -15,6 +15,10 @@ abstract interface class SavingPlanRepository {
   // Archive a plan without deleting its history.
   Future<void> archive(String id);
 
+  // Restore an archived plan to its previous status. Legacy archives without
+  // a preserved status are restored as paused by the data implementation.
+  Future<void> restore(String id, {required String timezoneId});
+
   // Pause without deleting occurrences already generated.
   Future<void> pause(String id);
 

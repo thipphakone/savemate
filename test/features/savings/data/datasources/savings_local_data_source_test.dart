@@ -200,4 +200,185 @@ void main() {
       hasLength(1),
     );
   });
+
+  test('groups actual totals by currency and returns newest activities with plan context', () async {
+    await (database.update(database.savingPlans)
+          ..where((plan) => plan.id.equals('plan-001')))
+        .write(const SavingPlansCompanion(status: Value('archived')));
+    await database
+        .into(database.savings)
+        .insert(
+          SavingsCompanion.insert(
+            id: 'saving-002',
+            occurrenceId: 'occurrence-002',
+            amountMinor: 305,
+            currencyCode: 'LAK',
+            savedAt: Value(DateTime.utc(2026, 11, 12, 8)),
+            note: const Value('Extra deposit'),
+          ),
+        );
+
+    await database
+        .into(database.savingPlans)
+        .insert(
+          SavingPlansCompanion.insert(
+            id: 'paused-plan',
+            name: 'Paused plan',
+            frequency: 'daily',
+            amountMinor: 1000,
+            currencyCode: 'LAK',
+            startDate: '2026-11-11',
+            timezoneId: 'Asia/Vientiane',
+            status: const Value('paused'),
+          ),
+        );
+    await database
+        .into(database.savingOccurrences)
+        .insert(
+          SavingOccurrencesCompanion.insert(
+            id: 'paused-occurrence',
+            planId: 'paused-plan',
+            scheduledDate: '2026-11-11',
+            plannedAmountMinor: 1000,
+            currencyCode: 'LAK',
+          ),
+        );
+    await database
+        .into(database.savings)
+        .insert(
+          SavingsCompanion.insert(
+            id: 'saving-paused',
+            occurrenceId: 'paused-occurrence',
+            amountMinor: 50,
+            currencyCode: 'LAK',
+            savedAt: Value(DateTime.utc(2026, 11, 11, 8)),
+          ),
+        );
+
+    await database
+        .into(database.savingPlans)
+        .insert(
+          SavingPlansCompanion.insert(
+            id: 'usd-plan',
+            name: 'USD plan',
+            frequency: 'daily',
+            amountMinor: 100,
+            currencyCode: 'USD',
+            startDate: '2026-11-09',
+            timezoneId: 'America/New_York',
+            status: const Value('archived'),
+          ),
+        );
+    await database
+        .into(database.savingOccurrences)
+        .insert(
+          SavingOccurrencesCompanion.insert(
+            id: 'usd-occurrence',
+            planId: 'usd-plan',
+            scheduledDate: '2026-11-09',
+            plannedAmountMinor: 100,
+            currencyCode: 'USD',
+          ),
+        );
+    await database
+        .into(database.savings)
+        .insert(
+          SavingsCompanion.insert(
+            id: 'saving-usd',
+            occurrenceId: 'usd-occurrence',
+            amountMinor: 999,
+            currencyCode: 'USD',
+            savedAt: Value(DateTime.utc(2026, 11, 9, 8)),
+          ),
+        );
+    await database
+        .into(database.savingOccurrences)
+        .insert(
+          SavingOccurrencesCompanion.insert(
+            id: 'old-currency-occurrence',
+            planId: 'plan-001',
+            scheduledDate: '2026-11-12',
+            plannedAmountMinor: 100,
+            currencyCode: 'USD',
+          ),
+        );
+    await database
+        .into(database.savings)
+        .insert(
+          SavingsCompanion.insert(
+            id: 'old-currency-saving',
+            occurrenceId: 'old-currency-occurrence',
+            amountMinor: 71,
+            currencyCode: 'USD',
+            savedAt: Value(DateTime.utc(2026, 11, 10, 8)),
+          ),
+        );
+
+    expect(await dataSource.getSavingTotalsByCurrency(), {
+      'LAK': 1555,
+      'USD': 1070,
+    });
+
+    final totalsByPlan = await dataSource.getSavingTotalsByPlan();
+    final totalsByPlanAndCurrency = {
+      for (final total in totalsByPlan)
+        '${total.planId}:${total.currencyCode}': (
+          total.amountMinor,
+          total.savingCount,
+        ),
+    };
+    expect(totalsByPlanAndCurrency, {
+      'plan-001:LAK': (1505, 2),
+      'plan-001:USD': (71, 1),
+      'paused-plan:LAK': (50, 1),
+      'usd-plan:USD': (999, 1),
+    });
+
+    await dataSource.updateSaving(
+      id: 'saving-002',
+      amountMinor: 405,
+      note: 'Edited amount',
+      goalId: null,
+      updatedAt: DateTime.utc(2026, 11, 13),
+    );
+    final afterEdit = await dataSource.getSavingTotalsByPlan();
+    expect(
+      afterEdit
+          .singleWhere(
+            (total) =>
+                total.planId == 'plan-001' && total.currencyCode == 'LAK',
+          )
+          .amountMinor,
+      1605,
+    );
+
+    expect(
+      (await dataSource.getRecentSavingActivities(limit: 10))
+          .any((activity) => activity.planName == 'USD plan'),
+      isTrue,
+    );
+    await dataSource.deleteSaving('saving-usd');
+    expect(
+      (await dataSource.getSavingTotalsByPlan()).any(
+        (total) => total.planId == 'usd-plan',
+      ),
+      isFalse,
+    );
+
+    final recent = await dataSource.getRecentSavingActivities(limit: 2);
+    expect(recent.map((activity) => activity.saving.id), [
+      'saving-002',
+      'saving-paused',
+    ]);
+    expect(recent.map((activity) => activity.planName), [
+      'Plan',
+      'Paused plan',
+    ]);
+    expect(recent.map((activity) => activity.occurrenceDate), [
+      '2026-11-11',
+      '2026-11-11',
+    ]);
+    expect(recent.first.saving.note, 'Edited amount');
+    expect(await dataSource.getRecentSavingActivities(limit: 0), isEmpty);
+  });
 }

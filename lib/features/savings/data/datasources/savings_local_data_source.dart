@@ -2,9 +2,11 @@ import 'package:drift/drift.dart';
 
 import '../../../../core/database/app_database.dart' as db;
 import '../../domain/entities/saving_goal_option.dart';
+import '../../domain/entities/saving_plan_total.dart';
 import '../../domain/errors/saving_errors.dart';
 import '../models/saving_model.dart';
 import '../models/saving_occurrence_model.dart';
+import '../models/recent_saving_activity_model.dart';
 
 /// Local persistence queries and transactional Saving writes.
 class SavingsLocalDataSource {
@@ -182,6 +184,97 @@ class SavingsLocalDataSource {
               ..orderBy([(table) => OrderingTerm.asc(table.savedAt)]))
             .get();
     return rows.map(SavingModel.fromData).toList();
+  }
+
+  Future<Map<String, int>> getSavingTotalsByCurrency() async {
+    final currencyCode = database.savings.currencyCode;
+    final totalAmount = database.savings.amountMinor.sum();
+    final rows =
+        await (database.selectOnly(database.savings)
+              ..addColumns([currencyCode, totalAmount])
+              ..groupBy([currencyCode]))
+            .get();
+
+    return {
+      for (final row in rows)
+        row.read(currencyCode)!: row.read(totalAmount) ?? 0,
+    };
+  }
+
+  /// Aggregates actual Savings in one joined SQL query, grouped by plan and
+  /// currency so historical currency snapshots are never combined.
+  Future<List<SavingPlanTotal>> getSavingTotalsByPlan() async {
+    final savings = database.savings;
+    final occurrences = database.savingOccurrences;
+    final plans = database.savingPlans;
+    final planId = plans.id;
+    final currencyCode = savings.currencyCode;
+    final amountTotal = savings.amountMinor.sum();
+    final savingCount = savings.id.count();
+    final rows =
+        await (database.selectOnly(savings).join([
+                innerJoin(
+                  occurrences,
+                  occurrences.id.equalsExp(savings.occurrenceId),
+                ),
+                innerJoin(plans, plans.id.equalsExp(occurrences.planId)),
+              ])
+              ..addColumns([planId, currencyCode, amountTotal, savingCount])
+              ..groupBy([planId, currencyCode])
+              ..orderBy([
+                OrderingTerm.asc(planId),
+                OrderingTerm.asc(currencyCode),
+              ]))
+            .get();
+
+    return rows
+        .map(
+          (row) => SavingPlanTotal(
+            planId: row.read(planId)!,
+            currencyCode: row.read(currencyCode)!,
+            amountMinor: row.read(amountTotal) ?? 0,
+            savingCount: row.read(savingCount) ?? 0,
+          ),
+        )
+        .toList();
+  }
+
+  Future<List<RecentSavingActivityModel>> getRecentSavingActivities({
+    required int limit,
+  }) async {
+    if (limit < 0) throw ArgumentError.value(limit, 'limit');
+    if (limit == 0) return [];
+
+    final savingTable = database.savings;
+    final occurrenceTable = database.savingOccurrences;
+    final planTable = database.savingPlans;
+    final rows =
+        await (database.select(savingTable).join([
+                innerJoin(
+                  occurrenceTable,
+                  occurrenceTable.id.equalsExp(savingTable.occurrenceId),
+                ),
+                innerJoin(
+                  planTable,
+                  planTable.id.equalsExp(occurrenceTable.planId),
+                ),
+              ])
+              ..orderBy([
+                OrderingTerm.desc(savingTable.savedAt),
+                OrderingTerm.desc(savingTable.id),
+              ])
+              ..limit(limit))
+            .get();
+
+    return rows
+        .map(
+          (row) => RecentSavingActivityModel.fromJoinedData(
+            row.readTable(savingTable),
+            row.readTable(occurrenceTable),
+            row.readTable(planTable),
+          ),
+        )
+        .toList();
   }
 
   Future<List<SavingGoalOption>> getGoalsByCurrency(String currencyCode) async {

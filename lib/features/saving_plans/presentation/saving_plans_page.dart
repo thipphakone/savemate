@@ -3,7 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/utils/currency_amount.dart';
+import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/status_badge.dart';
+import '../../savings/domain/services/occurrence_status_calculator.dart';
+import '../../savings/presentation/providers/savings_providers.dart';
 import '../domain/entities/saving_plan.dart';
+import 'plan_schedule_label.dart';
 import 'providers/saving_plan_providers.dart';
 
 class SavingPlansPage extends ConsumerWidget {
@@ -14,7 +19,16 @@ class SavingPlansPage extends ConsumerWidget {
     final plans = ref.watch(savingPlansProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Saving plans')),
+      appBar: AppBar(
+        title: const Text('Saving plans'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => context.push('/plans/archived'),
+            icon: const Icon(Icons.archive_outlined),
+            label: const Text('Archived'),
+          ),
+        ],
+      ),
       body: plans.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, stackTrace) => Center(
@@ -35,8 +49,18 @@ class SavingPlansPage extends ConsumerWidget {
           ),
         ),
         data: (items) => items.isEmpty
-            ? const Center(
-                child: Text('No saving plans yet. Create one to begin.'),
+            ? Center(
+                child: EmptyState(
+                  icon: Icons.savings_outlined,
+                  title: 'No saving plans yet',
+                  message:
+                      'Create a plan to start building your savings habit.',
+                  action: FilledButton.icon(
+                    onPressed: () => context.push('/plans/new'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create plan'),
+                  ),
+                ),
               )
             : RefreshIndicator(
                 onRefresh: () async => ref.refresh(savingPlansProvider.future),
@@ -78,8 +102,8 @@ class SavingPlansPage extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Archive this plan?'),
-        content: const Text(
-          'The plan will be hidden from this list. Its occurrences and savings history will be kept.',
+        content: Text(
+          'Archive “${plan.name}”? It will be removed from active Dashboard sections. Existing occurrences and savings history will be preserved.',
         ),
         actions: [
           TextButton(
@@ -99,6 +123,13 @@ class SavingPlansPage extends ConsumerWidget {
     try {
       await ref.read(savingPlanRepositoryProvider).archive(plan.id);
       ref.invalidate(savingPlansProvider);
+      ref.invalidate(archivedSavingPlansProvider);
+      ref.invalidate(savingTotalsByPlanProvider);
+      ref.invalidate(savingOccurrencesByPlanProvider(plan.id));
+      ref.invalidate(savingOccurrencesProvider);
+      for (final status in OccurrenceStatus.values) {
+        ref.invalidate(savingOccurrencesByStatusProvider(status));
+      }
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -153,38 +184,92 @@ class _SavingPlanCard extends StatelessWidget {
         : 'Ends ${plan.endDate}';
 
     return Card(
-      child: ListTile(
-        onTap: onTap,
-        leading: const CircleAvatar(child: Icon(Icons.savings_outlined)),
-        title: Text(plan.name),
-        subtitle: Text(
-          '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode} Â· ${plan.frequency.name} Â· ${plan.status.name} Â· $endDate',
-        ),
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) {
-            if (value == 'edit') onTap();
-            if (value == 'archive') onArchive();
-            if (value == 'pause' || value == 'resume') onTogglePause();
-            if (value == 'track') onTrackOccurrences();
-          },
-          itemBuilder: (context) => [
-            const PopupMenuItem(value: 'edit', child: Text('Edit')),
-            const PopupMenuItem(
-              value: 'track',
-              child: Text('Track occurrences'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            onTap: onTap,
+            leading: const CircleAvatar(child: Icon(Icons.savings_outlined)),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(plan.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                _planStatusBadge(plan.status),
+              ],
             ),
-            PopupMenuItem(
-              value: plan.status == SavingPlanStatus.paused
-                  ? 'resume'
-                  : 'pause',
-              child: Text(
-                plan.status == SavingPlanStatus.paused ? 'Resume' : 'Pause',
-              ),
+            subtitle: Text(
+              '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode} • ${_planScheduleSummary(plan)} • $endDate',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
-            const PopupMenuItem(value: 'archive', child: Text('Archive')),
-          ],
-        ),
+            trailing: null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: onTrackOccurrences,
+                  icon: const Icon(Icons.list_alt),
+                  label: const Text('Track'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onTap,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit'),
+                ),
+                if (plan.status == SavingPlanStatus.active)
+                  TextButton.icon(
+                    onPressed: onTogglePause,
+                    icon: const Icon(Icons.pause_circle_outline),
+                    label: const Text('Pause'),
+                  )
+                else if (plan.status == SavingPlanStatus.paused)
+                  TextButton.icon(
+                    onPressed: onTogglePause,
+                    icon: const Icon(Icons.play_circle_outline),
+                    label: const Text('Resume'),
+                  ),
+                if (plan.status != SavingPlanStatus.archived)
+                  TextButton.icon(
+                    onPressed: onArchive,
+                    icon: const Icon(Icons.archive_outlined),
+                    label: const Text('Archive'),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
+
+  StatusBadge _planStatusBadge(SavingPlanStatus status) {
+    final (label, icon, color) = switch (status) {
+      SavingPlanStatus.active => (
+        'Active',
+        Icons.play_circle_outline,
+        statusBadgeColor(StatusBadgeTone.success),
+      ),
+      SavingPlanStatus.paused => (
+        'Paused',
+        Icons.pause_circle_outline,
+        statusBadgeColor(StatusBadgeTone.danger),
+      ),
+      SavingPlanStatus.archived => (
+        'Archived',
+        Icons.archive_outlined,
+        statusBadgeColor(StatusBadgeTone.neutral),
+      ),
+    };
+    return StatusBadge(label: label, icon: icon, color: color);
+  }
+}
+
+String _planScheduleSummary(SavingPlan plan) {
+  return formatPlanSchedule(plan);
 }

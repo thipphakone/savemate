@@ -24,6 +24,7 @@ class SavingPlan {
   final String timezoneId;
 
   final SavingPlanStatus status;
+  final SavingPlanStatus? statusBeforeArchive;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -38,6 +39,7 @@ class SavingPlan {
     Map<String, Object?>? scheduleConfig,
     required this.timezoneId,
     this.status = SavingPlanStatus.active,
+    this.statusBeforeArchive,
     required this.createdAt,
     required this.updatedAt,
   }) : scheduleConfig = scheduleConfig == null

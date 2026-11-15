@@ -80,6 +80,43 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
   }
 
   @override
+  Future<void> restore(String id, {required String timezoneId}) async {
+    final archivedPlan = await getById(id);
+    if (archivedPlan == null ||
+        archivedPlan.status != SavingPlanStatus.archived) {
+      throw StateError('Cannot restore saving plan: $id is not archived.');
+    }
+
+    final restoredStatus =
+        archivedPlan.statusBeforeArchive ?? SavingPlanStatus.paused;
+    final restoredPlan = SavingPlan(
+      id: archivedPlan.id,
+      name: archivedPlan.name,
+      frequency: archivedPlan.frequency,
+      amountMinor: archivedPlan.amountMinor,
+      currencyCode: archivedPlan.currencyCode,
+      startDate: archivedPlan.startDate,
+      endDate: archivedPlan.endDate,
+      scheduleConfig: archivedPlan.scheduleConfig,
+      timezoneId: timezoneId,
+      status: restoredStatus,
+      createdAt: archivedPlan.createdAt,
+      updatedAt: _now().toUtc(),
+    );
+    final scheduledDates = restoredStatus == SavingPlanStatus.active
+        ? _generateUpcomingDates(restoredPlan)
+        : const <DateTime>[];
+
+    final restored = await localDataSource.restoreWithOccurrences(
+      SavingPlanModel.fromEntity(restoredPlan),
+      scheduledDates,
+    );
+    if (!restored) {
+      throw StateError('Cannot restore saving plan: $id changed state.');
+    }
+  }
+
+  @override
   Future<void> pause(String id) async {
     final paused = await localDataSource.pause(id, _now().toUtc());
     if (!paused) {

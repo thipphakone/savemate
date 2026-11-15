@@ -16,6 +16,7 @@ class SavingPlanModel {
   final Map<String, Object?>? scheduleConfig;
   final String timezoneId;
   final String status;
+  final String? statusBeforeArchive;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -32,6 +33,7 @@ class SavingPlanModel {
       scheduleConfig: entity.scheduleConfig,
       timezoneId: entity.timezoneId,
       status: entity.status.name,
+      statusBeforeArchive: entity.statusBeforeArchive?.name,
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
     );
@@ -48,6 +50,7 @@ class SavingPlanModel {
     this.scheduleConfig,
     required this.timezoneId,
     required this.status,
+    this.statusBeforeArchive,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -73,6 +76,7 @@ class SavingPlanModel {
       scheduleConfig: config,
       timezoneId: data.timezoneId,
       status: data.status,
+      statusBeforeArchive: data.statusBeforeArchive,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     );
@@ -91,6 +95,11 @@ class SavingPlanModel {
       scheduleConfig: scheduleConfig,
       timezoneId: timezoneId,
       status: domain.SavingPlanStatus.values.byName(status),
+      statusBeforeArchive: switch (statusBeforeArchive) {
+        'active' => domain.SavingPlanStatus.active,
+        'paused' => domain.SavingPlanStatus.paused,
+        _ => null,
+      },
       createdAt: createdAt,
       updatedAt: updatedAt,
     );
@@ -111,6 +120,7 @@ class SavingPlanModel {
       ),
       timezoneId: timezoneId,
       status: Value(status),
+      statusBeforeArchive: Value(statusBeforeArchive),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );

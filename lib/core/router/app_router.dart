@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/dashboard/presentation/dashboard_page.dart';
 import '../../features/saving_plans/domain/entities/saving_plan.dart';
 import '../../features/saving_plans/presentation/saving_plan_form_page.dart';
+import '../../features/saving_plans/presentation/archived_saving_plans_page.dart';
 import '../../features/saving_plans/presentation/saving_plans_page.dart';
 import '../../features/savings/presentation/saving_occurrences_page.dart';
 
@@ -19,6 +20,11 @@ final appRouter = GoRouter(
       name: 'saving-plans',
       builder: (context, state) => const SavingPlansPage(),
       routes: [
+        GoRoute(
+          path: 'archived',
+          name: 'archived-saving-plans',
+          builder: (context, state) => const ArchivedSavingPlansPage(),
+        ),
         GoRoute(
           path: 'new',
           name: 'new-saving-plan',

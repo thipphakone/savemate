@@ -19,7 +19,7 @@ class AppDatabase extends _$AppDatabase {
 
   // Current database schema version
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   // Database migration configuration
   @override
@@ -28,8 +28,9 @@ class AppDatabase extends _$AppDatabase {
       await migrator.createAll();
     },
     onUpgrade: (Migrator migrator, int from, int to) async {
-      // Add database migration logic here
-      // when the schema version changes.
+      if (from < 2) {
+        await migrator.addColumn(savingPlans, savingPlans.statusBeforeArchive);
+      }
     },
     beforeOpen: (details) async {
       // Enable SQLite foreign key constraints

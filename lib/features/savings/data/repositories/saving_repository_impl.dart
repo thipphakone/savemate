@@ -2,6 +2,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../domain/entities/saving.dart';
 import '../../domain/entities/saving_goal_option.dart';
+import '../../domain/entities/recent_saving_activity.dart';
+import '../../domain/entities/saving_plan_total.dart';
 import '../../domain/errors/saving_errors.dart';
 import '../../domain/repositories/saving_repository.dart';
 import '../datasources/savings_local_data_source.dart';
@@ -79,4 +81,20 @@ class SavingRepositoryImpl implements SavingRepository {
     start: start,
     endExclusive: endExclusive,
   )).map((model) => model.toEntity()).toList();
+
+  @override
+  Future<Map<String, int>> getTotalsByCurrency() =>
+      localDataSource.getSavingTotalsByCurrency();
+
+  @override
+  Future<List<SavingPlanTotal>> getTotalsByPlan() =>
+      localDataSource.getSavingTotalsByPlan();
+
+  @override
+  Future<List<RecentSavingActivity>> getRecentActivities({
+    required int limit,
+  }) async =>
+      (await localDataSource.getRecentSavingActivities(limit: limit))
+          .map((model) => model.toEntity())
+          .toList();
 }

@@ -139,17 +139,29 @@ class SavingPlanLocalDataSource {
 
   // Archive a plan without deleting its history.
   Future<bool> archive(String id, DateTime updatedAt) async {
-    final rowsAffected =
-        await (database.update(
-          database.savingPlans,
-        )..where((table) => table.id.equals(id))).write(
-          db.SavingPlansCompanion(
-            status: const Value('archived'),
-            updatedAt: Value(updatedAt),
-          ),
-        );
+    return database.transaction(() async {
+      final plan = await (database.select(
+        database.savingPlans,
+      )..where((table) => table.id.equals(id))).getSingleOrNull();
+      if (plan == null ||
+          (plan.status != 'active' && plan.status != 'paused')) {
+        return false;
+      }
 
-    return rowsAffected > 0;
+      final rowsAffected =
+          await (database.update(database.savingPlans)..where(
+                (table) =>
+                    table.id.equals(id) & table.status.equals(plan.status),
+              ))
+              .write(
+                db.SavingPlansCompanion(
+                  status: const Value('archived'),
+                  statusBeforeArchive: Value(plan.status),
+                  updatedAt: Value(updatedAt),
+                ),
+              );
+      return rowsAffected > 0;
+    });
   }
 
   // Keep the stored device timezone current for all non-archived plans.
@@ -161,14 +173,15 @@ class SavingPlanLocalDataSource {
 
   Future<bool> pause(String id, DateTime updatedAt) async {
     final rowsAffected =
-        await (database.update(
-          database.savingPlans,
-        )..where((table) => table.id.equals(id))).write(
-          db.SavingPlansCompanion(
-            status: const Value('paused'),
-            updatedAt: Value(updatedAt),
-          ),
-        );
+        await (database.update(database.savingPlans)..where(
+              (table) => table.id.equals(id) & table.status.equals('active'),
+            ))
+            .write(
+              db.SavingPlansCompanion(
+                status: const Value('paused'),
+                updatedAt: Value(updatedAt),
+              ),
+            );
     return rowsAffected > 0;
   }
 
@@ -178,18 +191,64 @@ class SavingPlanLocalDataSource {
   ) async {
     return database.transaction(() async {
       final rowsAffected =
-          await (database.update(
-            database.savingPlans,
-          )..where((table) => table.id.equals(model.id))).write(
-            db.SavingPlansCompanion(
-              status: const Value('active'),
-              timezoneId: Value(model.timezoneId),
-              updatedAt: Value(model.updatedAt),
-            ),
-          );
+          await (database.update(database.savingPlans)..where(
+                (table) =>
+                    table.id.equals(model.id) & table.status.equals('paused'),
+              ))
+              .write(
+                db.SavingPlansCompanion(
+                  status: const Value('active'),
+                  timezoneId: Value(model.timezoneId),
+                  updatedAt: Value(model.updatedAt),
+                ),
+              );
       if (rowsAffected == 0) return false;
 
       await insertOccurrencesIfMissing(model, scheduledDates);
+      return true;
+    });
+  }
+
+  /// Restores an Archived Plan and inserts eligible occurrences atomically.
+  /// The caller chooses the persisted prior status, defaulting legacy rows to
+  /// Paused. Existing dates remain protected by the unique constraint.
+  Future<bool> restoreWithOccurrences(
+    SavingPlanModel model,
+    List<DateTime> scheduledDates,
+  ) async {
+    if (model.status != 'active' && model.status != 'paused') return false;
+
+    return database.transaction(() async {
+      final current = await (database.select(
+        database.savingPlans,
+      )..where((table) => table.id.equals(model.id))).getSingleOrNull();
+      if (current == null || current.status != 'archived') return false;
+
+      final storedStatus = current.statusBeforeArchive;
+      final expectedStatus =
+          storedStatus == 'active' || storedStatus == 'paused'
+          ? storedStatus!
+          : 'paused';
+      if (model.status != expectedStatus) return false;
+
+      final rowsAffected =
+          await (database.update(database.savingPlans)..where(
+                (table) =>
+                    table.id.equals(model.id) & table.status.equals('archived'),
+              ))
+              .write(
+                db.SavingPlansCompanion(
+                  status: Value(expectedStatus),
+                  statusBeforeArchive: const Value(null),
+                  timezoneId: Value(model.timezoneId),
+                  updatedAt: Value(model.updatedAt),
+                ),
+              );
+      if (rowsAffected == 0) return false;
+
+      if (expectedStatus == 'active') {
+        await insertOccurrencesIfMissing(model, scheduledDates);
+      }
       return true;
     });
   }

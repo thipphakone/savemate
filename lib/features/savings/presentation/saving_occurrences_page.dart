@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/currency_amount.dart';
+import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/status_badge.dart';
+import '../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../domain/entities/saving.dart';
 import '../domain/entities/saving_occurrence.dart';
 import '../domain/services/occurrence_status_calculator.dart';
@@ -50,9 +53,14 @@ class SavingOccurrencesPage extends ConsumerWidget {
               ref.refresh(savingOccurrencesByPlanProvider(planId).future),
           child: items.isEmpty
               ? ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   children: const [
-                    SizedBox(height: 180),
-                    Center(child: Text('No occurrences for this plan yet.')),
+                    SizedBox(height: 120),
+                    EmptyState(
+                      icon: Icons.event_note_outlined,
+                      title: 'No occurrences yet',
+                      message: 'Scheduled occurrences will appear here.',
+                    ),
                   ],
                 )
               : ListView.separated(
@@ -133,6 +141,11 @@ class SavingOccurrencesPage extends ConsumerWidget {
   }
 
   void _invalidateSavingQueries(WidgetRef ref) {
+    ref.invalidate(dashboardTodayOccurrencesProvider);
+    ref.invalidate(dashboardMissedOccurrencesProvider);
+    ref.invalidate(savingTotalsByCurrencyProvider);
+    ref.invalidate(savingTotalsByPlanProvider);
+    ref.invalidate(recentSavingActivitiesProvider);
     ref.invalidate(savingOccurrencesByPlanProvider(planId));
     ref.invalidate(savingOccurrencesProvider);
     ref.invalidate(savingsProvider);
@@ -182,10 +195,13 @@ class _OccurrenceCard extends StatelessWidget {
               if (saving.note?.isNotEmpty == true) Text(saving.note!),
             ],
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                Chip(label: Text(_statusLabel(status))),
-                const Spacer(),
+                _statusBadge(status),
                 if (saving == null)
                   FilledButton.tonal(
                     onPressed: onRecord,
@@ -211,11 +227,26 @@ class _OccurrenceCard extends StatelessWidget {
     );
   }
 
-  String _statusLabel(OccurrenceStatus status) => switch (status) {
-    OccurrenceStatus.pending => 'Pending',
-    OccurrenceStatus.saved => 'Saved',
-    OccurrenceStatus.missed => 'Missed',
-  };
+  StatusBadge _statusBadge(OccurrenceStatus status) {
+    final (label, icon, color) = switch (status) {
+      OccurrenceStatus.pending => (
+        'Pending',
+        Icons.schedule,
+        statusBadgeColor(StatusBadgeTone.warning),
+      ),
+      OccurrenceStatus.saved => (
+        'Saved',
+        Icons.check_circle_outline,
+        statusBadgeColor(StatusBadgeTone.success),
+      ),
+      OccurrenceStatus.missed => (
+        'Missed',
+        Icons.error_outline,
+        statusBadgeColor(StatusBadgeTone.danger),
+      ),
+    };
+    return StatusBadge(label: label, icon: icon, color: color);
+  }
 }
 
 class _SavingEditorDialog extends ConsumerStatefulWidget {
@@ -281,7 +312,7 @@ class _SavingEditorDialogState extends ConsumerState<_SavingEditorDialog> {
                   decoration: InputDecoration(
                     labelText: 'Actual amount',
                     helperText:
-                        'Enter the amount in ${widget.occurrence.currencyCode}',
+                        'Enter in ${widget.occurrence.currencyCode}; use . for grouping and , for decimals.',
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -319,6 +350,7 @@ class _SavingEditorDialogState extends ConsumerState<_SavingEditorDialog> {
                   ),
                   data: (items) => DropdownButtonFormField<String>(
                     initialValue: _goalId ?? '',
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Goal'),
                     items: [
                       const DropdownMenuItem(value: '', child: Text('No goal')),
@@ -359,7 +391,9 @@ class _SavingEditorDialogState extends ConsumerState<_SavingEditorDialog> {
                   dimension: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Save'),
+              : Text(
+                  _existingSaving == null ? 'Record saving' : 'Save changes',
+                ),
         ),
       ],
     );

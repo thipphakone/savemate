@@ -28,6 +28,10 @@ void main() {
   testWidgets('creates a saving plan and its initial occurrences', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
 

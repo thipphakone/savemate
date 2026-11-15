@@ -5,6 +5,8 @@ import 'package:savemate/core/database/app_database.dart';
 import 'package:savemate/features/savings/data/datasources/savings_local_data_source.dart';
 import 'package:savemate/features/savings/data/repositories/saving_occurrence_repository_impl.dart';
 import 'package:savemate/features/savings/data/repositories/saving_repository_impl.dart';
+import 'package:savemate/features/saving_plans/data/datasources/saving_plan_local_datasource.dart';
+import 'package:savemate/features/saving_plans/data/repositories/saving_plan_repository_impl.dart';
 import 'package:savemate/features/savings/domain/entities/saving.dart'
     as domain;
 import 'package:savemate/features/savings/domain/errors/saving_errors.dart';
@@ -94,6 +96,31 @@ void main() {
     },
   );
 
+  test(
+    'exposes currency totals and recent activity through the repository',
+    () async {
+      await repository.create(
+        occurrenceId: 'late-occurrence',
+        amountMinor: 1250,
+        note: 'Repository query',
+      );
+
+      expect(await repository.getTotalsByCurrency(), {'LAK': 1250});
+      final planTotals = await repository.getTotalsByPlan();
+      expect(planTotals, hasLength(1));
+      expect(planTotals.single.planId, 'active-plan');
+      expect(planTotals.single.amountMinor, 1250);
+      expect(planTotals.single.savingCount, 1);
+      final recent = await repository.getRecentActivities(limit: 1);
+      expect(recent, hasLength(1));
+      expect(recent.single.saving.amountMinor, 1250);
+      expect(recent.single.planId, 'active-plan');
+      expect(recent.single.planName, 'active-plan');
+      expect(recent.single.occurrenceDate, '2026-11-10');
+      expect(recent.single.saving.note, 'Repository query');
+    },
+  );
+
   test('allows recording against existing occurrences for paused and archived plans', () async {
     await insertPlanAndOccurrence(
       planId: 'paused-plan',
@@ -105,8 +132,13 @@ void main() {
       planId: 'archived-plan',
       occurrenceId: 'archived-occurrence',
       scheduledDate: '2026-11-12',
-      status: 'archived',
+      status: 'active',
     );
+
+    await SavingPlanRepositoryImpl(
+      SavingPlanLocalDataSource(database),
+      now: () => now,
+    ).archive('archived-plan');
 
     await repository.create(occurrenceId: 'paused-occurrence', amountMinor: 1);
     await repository.create(
@@ -119,6 +151,12 @@ void main() {
       hasLength(3),
     );
     expect(await database.select(database.savings).get(), hasLength(2));
+    expect(
+      (await (database.select(
+        database.savingPlans,
+      )..where((plan) => plan.id.equals('archived-plan'))).getSingle()).status,
+      'archived',
+    );
   });
 
   test(

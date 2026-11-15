@@ -30,9 +30,25 @@ final deviceTimezoneIdProvider = FutureProvider<String>((ref) async {
   return timezone.identifier;
 });
 
-final savingPlansProvider = FutureProvider<List<SavingPlan>>((ref) async {
+final savingPlanTimezoneRefreshProvider = FutureProvider<void>((ref) async {
   final repository = ref.watch(savingPlanRepositoryProvider);
   final timezoneId = await ref.watch(deviceTimezoneIdProvider.future);
   await repository.refreshUpcomingOccurrences(timezoneId: timezoneId);
+});
+
+final savingPlansProvider = FutureProvider<List<SavingPlan>>((ref) async {
+  final repository = ref.watch(savingPlanRepositoryProvider);
+  await ref.watch(savingPlanTimezoneRefreshProvider.future);
   return repository.getAll();
+});
+
+final archivedSavingPlansProvider = FutureProvider<List<SavingPlan>>((
+  ref,
+) async {
+  final plans = await ref
+      .watch(savingPlanRepositoryProvider)
+      .getAll(includeArchived: true);
+  return plans
+      .where((plan) => plan.status == SavingPlanStatus.archived)
+      .toList();
 });
