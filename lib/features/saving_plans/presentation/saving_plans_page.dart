@@ -53,6 +53,10 @@ class SavingPlansPage extends ConsumerWidget {
                     onArchive: () => _archive(context, ref, items[index]),
                     onTogglePause: () =>
                         _togglePause(context, ref, items[index]),
+                    onTrackOccurrences: () => context.push(
+                      '/plans/${items[index].id}/occurrences',
+                      extra: items[index].name,
+                    ),
                   ),
                 ),
               ),
@@ -133,12 +137,14 @@ class _SavingPlanCard extends StatelessWidget {
     required this.onTap,
     required this.onArchive,
     required this.onTogglePause,
+    required this.onTrackOccurrences,
   });
 
   final SavingPlan plan;
   final VoidCallback onTap;
   final VoidCallback onArchive;
   final VoidCallback onTogglePause;
+  final VoidCallback onTrackOccurrences;
 
   @override
   Widget build(BuildContext context) {
@@ -152,16 +158,21 @@ class _SavingPlanCard extends StatelessWidget {
         leading: const CircleAvatar(child: Icon(Icons.savings_outlined)),
         title: Text(plan.name),
         subtitle: Text(
-          '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode} · ${plan.frequency.name} · ${plan.status.name} · $endDate',
+          '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode} Â· ${plan.frequency.name} Â· ${plan.status.name} Â· $endDate',
         ),
         trailing: PopupMenuButton<String>(
           onSelected: (value) {
             if (value == 'edit') onTap();
             if (value == 'archive') onArchive();
             if (value == 'pause' || value == 'resume') onTogglePause();
+            if (value == 'track') onTrackOccurrences();
           },
           itemBuilder: (context) => [
             const PopupMenuItem(value: 'edit', child: Text('Edit')),
+            const PopupMenuItem(
+              value: 'track',
+              child: Text('Track occurrences'),
+            ),
             PopupMenuItem(
               value: plan.status == SavingPlanStatus.paused
                   ? 'resume'

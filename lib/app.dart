@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
 import 'features/saving_plans/presentation/providers/saving_plan_providers.dart';
+import 'features/savings/presentation/providers/savings_providers.dart';
 
 class SaveMateApp extends ConsumerStatefulWidget {
   const SaveMateApp({super.key});
@@ -21,6 +22,9 @@ class _SaveMateAppState extends ConsumerState<SaveMateApp> {
       onResume: () {
         ref.invalidate(deviceTimezoneIdProvider);
         ref.invalidate(savingPlansProvider);
+        ref.invalidate(localCalendarDateProvider);
+        ref.invalidate(savingOccurrencesProvider);
+        ref.invalidate(savingsProvider);
       },
     );
   }

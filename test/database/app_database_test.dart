@@ -91,4 +91,44 @@ void main() {
           );
     }, throwsA(anything));
   });
+  test('Database enforces one Saving per occurrence', () async {
+    await database
+        .into(database.savingPlans)
+        .insert(
+          SavingPlansCompanion.insert(
+            id: 'plan-saving-unique',
+            name: 'Plan',
+            frequency: 'daily',
+            amountMinor: 1000,
+            currencyCode: 'LAK',
+            startDate: '2026-11-10',
+            timezoneId: 'Asia/Vientiane',
+          ),
+        );
+    await database
+        .into(database.savingOccurrences)
+        .insert(
+          SavingOccurrencesCompanion.insert(
+            id: 'occurrence-saving-unique',
+            planId: 'plan-saving-unique',
+            scheduledDate: '2026-11-10',
+            plannedAmountMinor: 1000,
+            currencyCode: 'LAK',
+          ),
+        );
+    Future<int> insertSaving(String id) => database
+        .into(database.savings)
+        .insert(
+          SavingsCompanion.insert(
+            id: id,
+            occurrenceId: 'occurrence-saving-unique',
+            amountMinor: 500,
+            currencyCode: 'LAK',
+          ),
+        );
+
+    await insertSaving('saving-unique-1');
+    expect(() => insertSaving('saving-unique-2'), throwsA(anything));
+    expect(await database.select(database.savings).get(), hasLength(1));
+  });
 }

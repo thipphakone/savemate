@@ -4,6 +4,7 @@ import '../../features/dashboard/presentation/dashboard_page.dart';
 import '../../features/saving_plans/domain/entities/saving_plan.dart';
 import '../../features/saving_plans/presentation/saving_plan_form_page.dart';
 import '../../features/saving_plans/presentation/saving_plans_page.dart';
+import '../../features/savings/presentation/saving_occurrences_page.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/',
@@ -11,9 +12,7 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/',
       name: 'dashboard',
-      builder: (context, state) {
-        return const DashboardPage();
-      },
+      builder: (context, state) => const DashboardPage(),
     ),
     GoRoute(
       path: '/plans',
@@ -30,6 +29,14 @@ final appRouter = GoRouter(
           name: 'edit-saving-plan',
           builder: (context, state) =>
               SavingPlanFormPage(initialPlan: state.extra as SavingPlan?),
+        ),
+        GoRoute(
+          path: ':planId/occurrences',
+          name: 'saving-occurrences',
+          builder: (context, state) => SavingOccurrencesPage(
+            planId: state.pathParameters['planId']!,
+            planName: (state.extra as String?) ?? 'Saving occurrences',
+          ),
         ),
       ],
     ),

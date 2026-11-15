@@ -1,0 +1,103 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/database/database_provider.dart';
+import '../../data/datasources/savings_local_data_source.dart';
+import '../../data/repositories/saving_occurrence_repository_impl.dart';
+import '../../data/repositories/saving_repository_impl.dart';
+import '../../domain/entities/saving.dart';
+import '../../domain/entities/saving_goal_option.dart';
+import '../../domain/entities/saving_occurrence.dart';
+import '../../domain/repositories/saving_occurrence_repository.dart';
+import '../../domain/repositories/saving_repository.dart';
+import '../../domain/services/occurrence_status_calculator.dart';
+
+final occurrenceStatusCalculatorProvider = Provider<OccurrenceStatusCalculator>(
+  (ref) => const OccurrenceStatusCalculator(),
+);
+
+final savingsLocalDataSourceProvider = Provider<SavingsLocalDataSource>(
+  (ref) => SavingsLocalDataSource(ref.watch(databaseProvider)),
+);
+
+final savingRepositoryProvider = Provider<SavingRepository>(
+  (ref) => SavingRepositoryImpl(ref.watch(savingsLocalDataSourceProvider)),
+);
+
+final savingOccurrenceRepositoryProvider = Provider<SavingOccurrenceRepository>(
+  (ref) => SavingOccurrenceRepositoryImpl(
+    ref.watch(savingsLocalDataSourceProvider),
+    statusCalculator: ref.watch(occurrenceStatusCalculatorProvider),
+  ),
+);
+
+/// Emits the current device-local calendar date and again at each local midnight.
+///
+/// Rebuilding the timer after app resume handles timezone changes made while the
+/// app was backgrounded. DateTime's local calendar constructor accounts for
+/// the device timezone and DST; no IANA timezone conversion is done in Domain.
+final localCalendarDateProvider = StreamProvider<String>((ref) {
+  final controller = StreamController<String>();
+  Timer? midnightTimer;
+
+  String formatDate(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$year-$month-$day';
+  }
+
+  late void Function() scheduleNextMidnight;
+  scheduleNextMidnight = () {
+    final now = DateTime.now();
+    controller.add(formatDate(now));
+    final nextLocalMidnight = DateTime(now.year, now.month, now.day + 1);
+    midnightTimer = Timer(
+      nextLocalMidnight.difference(now),
+      scheduleNextMidnight,
+    );
+  };
+
+  scheduleNextMidnight();
+  ref.onDispose(() {
+    midnightTimer?.cancel();
+    controller.close();
+  });
+  return controller.stream;
+});
+
+final savingGoalsByCurrencyProvider =
+    FutureProvider.family<List<SavingGoalOption>, String>((ref, currencyCode) {
+      return ref
+          .watch(savingRepositoryProvider)
+          .getGoalsByCurrency(currencyCode);
+    });
+
+final savingOccurrencesByPlanProvider =
+    FutureProvider.family<List<SavingOccurrence>, String>((ref, planId) {
+      ref.watch(localCalendarDateProvider);
+      return ref.watch(savingOccurrenceRepositoryProvider).getByPlanId(planId);
+    });
+final savingOccurrencesProvider = FutureProvider<List<SavingOccurrence>>((ref) {
+  ref.watch(localCalendarDateProvider);
+  return ref.watch(savingOccurrenceRepositoryProvider).getAll();
+});
+
+final savingOccurrencesByStatusProvider =
+    FutureProvider.family<List<SavingOccurrence>, OccurrenceStatus>((
+      ref,
+      status,
+    ) {
+      ref.watch(localCalendarDateProvider);
+      return ref.watch(savingOccurrenceRepositoryProvider).getByStatus(status);
+    });
+
+final savingsProvider = FutureProvider<List<Saving>>((ref) async {
+  ref.watch(localCalendarDateProvider);
+  final repository = ref.watch(savingRepositoryProvider);
+  final now = DateTime.now();
+  final start = DateTime(now.year, now.month, now.day);
+  final end = DateTime(now.year, now.month, now.day + 1);
+  return repository.getByDateRange(start: start, endExclusive: end);
+});
