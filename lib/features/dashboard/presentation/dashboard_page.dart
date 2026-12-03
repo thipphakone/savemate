@@ -413,24 +413,58 @@ class _OccurrenceTile extends StatelessWidget {
         statusBadgeColor(StatusBadgeTone.danger),
       ),
     };
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(item.planName, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        '${occurrence.scheduledDate} · Planned ${formatMinorUnits(occurrence.plannedAmountMinor, occurrence.currencyCode)} ${occurrence.currencyCode}',
-      ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
+    final statusBadge = StatusBadge(label: label, icon: icon, color: color);
+    final actionLabel = status == OccurrenceStatus.missed ? 'Record' : 'View';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          StatusBadge(label: label, icon: icon, color: color),
-          const SizedBox(height: 4),
-          TextButton(
-            onPressed: () => context.push(
-              '/plans/${occurrence.planId}/occurrences',
-              extra: item.planName,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final planName = Text(
+                item.planName,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall,
+              );
+              if (constraints.maxWidth >= 340) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: planName),
+                    const SizedBox(width: 8),
+                    statusBadge,
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [planName, const SizedBox(height: 6), statusBadge],
+              );
+            },
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${occurrence.scheduledDate} · Planned ${formatMinorUnits(occurrence.plannedAmountMinor, occurrence.currencyCode)} ${occurrence.currencyCode}',
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => context.push(
+                '/plans/${occurrence.planId}/occurrences',
+                extra: item.planName,
+              ),
+              icon: Icon(
+                status == OccurrenceStatus.missed
+                    ? Icons.edit_note
+                    : Icons.visibility_outlined,
+              ),
+              label: Text(actionLabel),
             ),
-            child: Text(status == OccurrenceStatus.missed ? 'Record' : 'View'),
           ),
         ],
       ),
