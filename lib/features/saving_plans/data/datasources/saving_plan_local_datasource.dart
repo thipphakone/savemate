@@ -13,6 +13,7 @@ class SavingPlanLocalDataSource {
   Future<void> insertWithOccurrences(
     SavingPlanModel model,
     List<DateTime> scheduledDates,
+    Map<String, int> plannedAmountsByDate,
   ) async {
     await database.transaction(() async {
       await database.into(database.savingPlans).insert(model.toCompanion());
@@ -24,7 +25,8 @@ class SavingPlanLocalDataSource {
           id: const Uuid().v4(),
           planId: model.id,
           scheduledDate: _formatDate(date),
-          plannedAmountMinor: model.amountMinor,
+          plannedAmountMinor:
+              plannedAmountsByDate[_formatDate(date)] ?? model.amountMinor,
           currencyCode: model.currencyCode,
         );
       }).toList();
@@ -43,6 +45,7 @@ class SavingPlanLocalDataSource {
   Future<void> insertOccurrencesIfMissing(
     SavingPlanModel model,
     List<DateTime> scheduledDates,
+    Map<String, int> plannedAmountsByDate,
   ) async {
     if (scheduledDates.isEmpty) return;
 
@@ -51,7 +54,8 @@ class SavingPlanLocalDataSource {
         id: const Uuid().v4(),
         planId: model.id,
         scheduledDate: _formatDate(date),
-        plannedAmountMinor: model.amountMinor,
+        plannedAmountMinor:
+            plannedAmountsByDate[_formatDate(date)] ?? model.amountMinor,
         currencyCode: model.currencyCode,
       );
     }).toList();
@@ -77,6 +81,7 @@ class SavingPlanLocalDataSource {
     SavingPlanModel model, {
     required String today,
     required List<DateTime> scheduledDates,
+    required Map<String, int> plannedAmountsByDate,
     required bool insertMissing,
   }) async {
     return database.transaction(() async {
@@ -115,7 +120,10 @@ class SavingPlanLocalDataSource {
             database.savingOccurrences,
           )..where((table) => table.id.equals(occurrence.id))).write(
             db.SavingOccurrencesCompanion(
-              plannedAmountMinor: Value(model.amountMinor),
+              plannedAmountMinor: Value(
+                plannedAmountsByDate[occurrence.scheduledDate] ??
+                    model.amountMinor,
+              ),
               currencyCode: Value(model.currencyCode),
             ),
           );
@@ -130,6 +138,7 @@ class SavingPlanLocalDataSource {
         await insertOccurrencesIfMissing(
           model,
           datesToInsert.map(DateTime.parse).toList(),
+          plannedAmountsByDate,
         );
       }
 
@@ -164,6 +173,30 @@ class SavingPlanLocalDataSource {
     });
   }
 
+  Future<bool> complete(String id, DateTime updatedAt) async {
+    return database.transaction(() async {
+      final rowsAffected =
+          await (database.update(database.savingPlans)..where(
+                (table) =>
+                    table.id.equals(id) &
+                    (table.status.equals('active') |
+                        table.status.equals('paused')),
+              ))
+              .write(
+                db.SavingPlansCompanion(
+                  status: const Value('completed'),
+                  updatedAt: Value(updatedAt),
+                ),
+              );
+      if (rowsAffected == 0) return false;
+
+      await (database.update(database.notifications)
+            ..where((table) => table.planId.equals(id)))
+          .write(const db.NotificationsCompanion(enabled: Value(false)));
+      return true;
+    });
+  }
+
   // Keep the stored device timezone current for all non-archived plans.
   Future<void> updateDeviceTimezone(String timezoneId) async {
     await (database.update(database.savingPlans)
@@ -188,6 +221,7 @@ class SavingPlanLocalDataSource {
   Future<bool> resumeWithOccurrences(
     SavingPlanModel model,
     List<DateTime> scheduledDates,
+    Map<String, int> plannedAmountsByDate,
   ) async {
     return database.transaction(() async {
       final rowsAffected =
@@ -204,7 +238,11 @@ class SavingPlanLocalDataSource {
               );
       if (rowsAffected == 0) return false;
 
-      await insertOccurrencesIfMissing(model, scheduledDates);
+      await insertOccurrencesIfMissing(
+        model,
+        scheduledDates,
+        plannedAmountsByDate,
+      );
       return true;
     });
   }
@@ -215,6 +253,7 @@ class SavingPlanLocalDataSource {
   Future<bool> restoreWithOccurrences(
     SavingPlanModel model,
     List<DateTime> scheduledDates,
+    Map<String, int> plannedAmountsByDate,
   ) async {
     if (model.status != 'active' && model.status != 'paused') return false;
 
@@ -247,7 +286,11 @@ class SavingPlanLocalDataSource {
       if (rowsAffected == 0) return false;
 
       if (expectedStatus == 'active') {
-        await insertOccurrencesIfMissing(model, scheduledDates);
+        await insertOccurrencesIfMissing(
+          model,
+          scheduledDates,
+          plannedAmountsByDate,
+        );
       }
       return true;
     });
@@ -279,5 +322,14 @@ class SavingPlanLocalDataSource {
     }
 
     return SavingPlanModel.fromData(row);
+  }
+
+  Future<List<SavingPlanModel>> getCompleted() async {
+    final rows =
+        await (database.select(database.savingPlans)
+              ..where((table) => table.status.equals('completed'))
+              ..orderBy([(table) => OrderingTerm.desc(table.createdAt)]))
+            .get();
+    return rows.map(SavingPlanModel.fromData).toList();
   }
 }

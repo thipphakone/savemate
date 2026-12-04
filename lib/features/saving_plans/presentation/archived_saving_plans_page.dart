@@ -219,5 +219,6 @@ class ArchivedSavingPlansPage extends ConsumerWidget {
     SavingPlanStatus.active => 'Active',
     SavingPlanStatus.paused => 'Paused',
     SavingPlanStatus.archived => 'Archived',
+    SavingPlanStatus.completed => 'Completed',
   };
 }

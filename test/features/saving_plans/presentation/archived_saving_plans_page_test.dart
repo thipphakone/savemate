@@ -51,6 +51,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Archived'));
       await tester.pumpAndSettle();
       expect(find.text('No archived plans'), findsOneWidget);
@@ -76,6 +78,8 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Archived'));
       await tester.pumpAndSettle();
       expect(find.text('Plan to archive'), findsOneWidget);
@@ -142,6 +146,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Archived'));
     await tester.pumpAndSettle();
     expect(find.text('Old plan'), findsOneWidget);

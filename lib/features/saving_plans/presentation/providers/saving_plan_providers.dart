@@ -39,7 +39,13 @@ final savingPlanTimezoneRefreshProvider = FutureProvider<void>((ref) async {
 final savingPlansProvider = FutureProvider<List<SavingPlan>>((ref) async {
   final repository = ref.watch(savingPlanRepositoryProvider);
   await ref.watch(savingPlanTimezoneRefreshProvider.future);
-  return repository.getAll();
+  return (await repository.getAll())
+      .where((plan) => plan.status != SavingPlanStatus.completed)
+      .toList();
+});
+
+final completedSavingPlansProvider = FutureProvider<List<SavingPlan>>((ref) {
+  return ref.watch(savingPlanRepositoryProvider).getCompleted();
 });
 
 final archivedSavingPlansProvider = FutureProvider<List<SavingPlan>>((

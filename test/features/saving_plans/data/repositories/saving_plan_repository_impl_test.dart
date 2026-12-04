@@ -74,6 +74,125 @@ void main() {
     });
   });
 
+  test(
+    'allocates a smart weekly target exactly across inclusive dates',
+    () async {
+      final smartPlan = plan(
+        endDate: '2026-11-30',
+        frequency: SavingFrequency.weekly,
+        amountMinor: 166,
+        scheduleConfig: {
+          'calculatorMode': 'target',
+          'targetAmountMinor': 1001,
+          'daysOfWeek': [2, 5],
+        },
+      );
+      await repository.create(smartPlan);
+
+      final occurrences = await (database.select(
+        database.savingOccurrences,
+      )..orderBy([(row) => OrderingTerm.asc(row.scheduledDate)])).get();
+      expect(occurrences.map((row) => row.scheduledDate), [
+        '2026-11-10',
+        '2026-11-13',
+        '2026-11-17',
+        '2026-11-20',
+        '2026-11-24',
+        '2026-11-27',
+      ]);
+      expect(occurrences.map((row) => row.plannedAmountMinor), [
+        167,
+        167,
+        167,
+        167,
+        167,
+        166,
+      ]);
+      expect(
+        occurrences.fold<int>(0, (sum, row) => sum + row.plannedAmountMinor),
+        1001,
+      );
+    },
+  );
+
+  test(
+    'smart allocation stays stable when the rolling window advances',
+    () async {
+      await repository.create(
+        plan(
+          endDate: '2027-05-09',
+          amountMinor: 1,
+          scheduleConfig: {
+            'calculatorMode': 'target',
+            'targetAmountMinor': 200,
+            'interval': 1,
+          },
+        ),
+      );
+      today = DateTime(2027, 2, 8);
+      await repository.refreshUpcomingOccurrences(timezoneId: 'Asia/Bangkok');
+
+      final occurrences = await (database.select(
+        database.savingOccurrences,
+      )..orderBy([(row) => OrderingTerm.asc(row.scheduledDate)])).get();
+      expect(occurrences, hasLength(180));
+      expect(
+        occurrences.fold<int>(0, (sum, row) => sum + row.plannedAmountMinor),
+        199,
+      );
+      expect(occurrences[0].plannedAmountMinor, 2);
+      expect(occurrences[18].plannedAmountMinor, 2);
+      expect(occurrences[19].plannedAmountMinor, 1);
+
+      today = DateTime(2027, 5, 9);
+      await repository.refreshUpcomingOccurrences(timezoneId: 'Asia/Bangkok');
+      final completedWindow = await database
+          .select(database.savingOccurrences)
+          .get();
+      expect(completedWindow, hasLength(181));
+      expect(
+        completedWindow.fold<int>(
+          0,
+          (sum, row) => sum + row.plannedAmountMinor,
+        ),
+        200,
+      );
+    },
+  );
+
+  test(
+    'manual completion preserves occurrences and disables reminder settings',
+    () async {
+      await repository.create(plan());
+      await database
+          .into(database.notifications)
+          .insert(
+            NotificationsCompanion.insert(
+              id: 'notification-1',
+              planId: 'plan-001',
+              reminderTime: '08:00',
+            ),
+          );
+      final before = await database.select(database.savingOccurrences).get();
+
+      await repository.complete('plan-001');
+
+      expect(
+        (await repository.getById('plan-001'))?.status,
+        SavingPlanStatus.completed,
+      );
+      expect((await repository.getCompleted()).map((item) => item.id), [
+        'plan-001',
+      ]);
+      expect(await database.select(database.savingOccurrences).get(), before);
+      expect(
+        (await database.select(database.notifications).get()).single.enabled,
+        isFalse,
+      );
+      await expectLater(repository.complete('plan-001'), throwsStateError);
+    },
+  );
+
   test('refreshes the rolling window idempotently as time advances', () async {
     await repository.create(plan());
     today = DateTime(2027, 1, 9);

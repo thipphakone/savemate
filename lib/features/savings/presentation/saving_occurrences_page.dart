@@ -5,6 +5,7 @@ import '../../../core/utils/currency_amount.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../dashboard/presentation/providers/dashboard_providers.dart';
+import '../../saving_plans/presentation/providers/saving_plan_providers.dart';
 import '../domain/entities/saving.dart';
 import '../domain/entities/saving_occurrence.dart';
 import '../domain/services/occurrence_status_calculator.dart';
@@ -141,6 +142,10 @@ class SavingOccurrencesPage extends ConsumerWidget {
   }
 
   void _invalidateSavingQueries(WidgetRef ref) {
+    ref.invalidate(savingPlansProvider);
+    ref.invalidate(completedSavingPlansProvider);
+    ref.invalidate(dashboardActivePlanCountProvider);
+    ref.invalidate(dashboardMyPlansProvider);
     ref.invalidate(dashboardTodayOccurrencesProvider);
     ref.invalidate(dashboardMissedOccurrencesProvider);
     ref.invalidate(savingTotalsByCurrencyProvider);

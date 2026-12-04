@@ -23,6 +23,11 @@ class SavingAlreadyExistsException extends SavingException {
     : super('Occurrence already has a Saving: $occurrenceId.');
 }
 
+class SavingPlanCompletedException extends SavingException {
+  const SavingPlanCompletedException(String planId)
+    : super('Saving plan is completed: $planId.');
+}
+
 class SavingGoalNotFoundException extends SavingException {
   const SavingGoalNotFoundException(String goalId)
     : super('Saving goal was not found: $goalId.');

@@ -1,7 +1,8 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:savemate/core/database/app_database.dart';
+import 'package:savemate/core/database/app_database.dart' hide SavingPlan;
+import 'package:savemate/features/saving_plans/domain/entities/saving_plan.dart';
 import 'package:savemate/features/savings/data/datasources/savings_local_data_source.dart';
 import 'package:savemate/features/savings/domain/errors/saving_errors.dart';
 
@@ -123,6 +124,169 @@ void main() {
       );
     },
   );
+
+  test(
+    'target reached is informational for Active Plans and tracks edits/deletes',
+    () async {
+      await (database.update(
+        database.savingPlans,
+      )..where((table) => table.id.equals('plan-001'))).write(
+        const SavingPlansCompanion(
+          scheduleConfig: Value(
+            '{"calculatorMode":"target","targetAmountMinor":1500}',
+          ),
+        ),
+      );
+      await database
+          .into(database.notifications)
+          .insert(
+            NotificationsCompanion.insert(
+              id: 'reminder-1',
+              planId: 'plan-001',
+              reminderTime: '08:00',
+            ),
+          );
+
+      await dataSource.createSaving(
+        id: 'saving-002',
+        occurrenceId: 'occurrence-002',
+        amountMinor: 300,
+        savedAt: DateTime(2026, 11, 11),
+        createdAt: DateTime(2026, 11, 11),
+        updatedAt: DateTime(2026, 11, 11),
+      );
+
+      final plan = SavingPlan(
+        id: 'plan-001',
+        name: 'Plan',
+        frequency: SavingFrequency.daily,
+        amountMinor: 1000,
+        currencyCode: 'LAK',
+        startDate: '2026-11-10',
+        scheduleConfig: const {
+          'calculatorMode': 'target',
+          'targetAmountMinor': 1500,
+        },
+        timezoneId: 'Asia/Vientiane',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+      Future<int> total() async =>
+          (await dataSource.getSavingTotalsByPlan()).single.amountMinor;
+      expect(plan.hasReachedTarget(await total()), isTrue);
+      expect(
+        (await (database.select(
+          database.savingPlans,
+        )..where((table) => table.id.equals('plan-001'))).getSingle()).status,
+        'active',
+      );
+      expect(
+        (await database.select(database.notifications).get()).single.enabled,
+        isTrue,
+      );
+      await database
+          .into(database.savingOccurrences)
+          .insert(
+            SavingOccurrencesCompanion.insert(
+              id: 'occurrence-003',
+              planId: 'plan-001',
+              scheduledDate: '2026-11-12',
+              plannedAmountMinor: 1000,
+              currencyCode: 'LAK',
+            ),
+          );
+      await dataSource.createSaving(
+        id: 'saving-003',
+        occurrenceId: 'occurrence-003',
+        amountMinor: 1,
+        savedAt: DateTime(2026, 11, 12),
+        createdAt: DateTime(2026, 11, 12),
+        updatedAt: DateTime(2026, 11, 12),
+      );
+      expect(plan.hasReachedTarget(await total()), isTrue);
+      expect(
+        (await (database.select(
+          database.savingPlans,
+        )..where((table) => table.id.equals('plan-001'))).getSingle()).status,
+        'active',
+      );
+
+      await dataSource.updateSaving(
+        id: 'saving-002',
+        amountMinor: 200,
+        note: null,
+        goalId: null,
+        updatedAt: DateTime(2026, 11, 13),
+      );
+      expect(plan.hasReachedTarget(await total()), isFalse);
+      await dataSource.updateSaving(
+        id: 'saving-002',
+        amountMinor: 300,
+        note: null,
+        goalId: null,
+        updatedAt: DateTime(2026, 11, 14),
+      );
+      expect(plan.hasReachedTarget(await total()), isTrue);
+      await dataSource.deleteSaving('saving-003');
+      expect(plan.hasReachedTarget(await total()), isTrue);
+      await dataSource.updateSaving(
+        id: 'saving-002',
+        amountMinor: 299,
+        note: null,
+        goalId: null,
+        updatedAt: DateTime(2026, 11, 15),
+      );
+      expect(plan.hasReachedTarget(await total()), isFalse);
+    },
+  );
+
+  test(
+    'target reached does not complete a Paused Plan and Saving remains allowed',
+    () async {
+      await (database.update(
+        database.savingPlans,
+      )..where((table) => table.id.equals('plan-001'))).write(
+        const SavingPlansCompanion(
+          status: Value('paused'),
+          scheduleConfig: Value(
+            '{"calculatorMode":"target","targetAmountMinor":1200}',
+          ),
+        ),
+      );
+      await dataSource.createSaving(
+        id: 'saving-002',
+        occurrenceId: 'occurrence-002',
+        amountMinor: 1,
+        savedAt: DateTime(2026, 11, 11),
+        createdAt: DateTime(2026, 11, 11),
+        updatedAt: DateTime(2026, 11, 11),
+      );
+      expect(
+        (await (database.select(
+          database.savingPlans,
+        )..where((table) => table.id.equals('plan-001'))).getSingle()).status,
+        'paused',
+      );
+    },
+  );
+
+  test('completed plans still reject creating a new Saving', () async {
+    await (database.update(database.savingPlans)
+          ..where((table) => table.id.equals('plan-001')))
+        .write(const SavingPlansCompanion(status: Value('completed')));
+
+    await expectLater(
+      dataSource.createSaving(
+        id: 'saving-after-completion',
+        occurrenceId: 'occurrence-002',
+        amountMinor: 100,
+        savedAt: DateTime(2026, 11, 11),
+        createdAt: DateTime(2026, 11, 11),
+        updatedAt: DateTime(2026, 11, 11),
+      ),
+      throwsA(isA<SavingPlanCompletedException>()),
+    );
+  });
 
   test('rejects a Goal whose currency differs from the occurrence', () async {
     await database

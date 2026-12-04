@@ -1,6 +1,6 @@
 enum SavingFrequency { daily, weekly, monthly, yearly, custom }
 
-enum SavingPlanStatus { active, paused, archived }
+enum SavingPlanStatus { active, paused, archived, completed }
 
 class SavingPlan {
   final String id;
@@ -45,4 +45,16 @@ class SavingPlan {
   }) : scheduleConfig = scheduleConfig == null
            ? null
            : Map.unmodifiable(scheduleConfig);
+
+  bool get isSmartPlan => scheduleConfig?['calculatorMode'] == 'target';
+
+  int? get targetAmountMinor {
+    final value = scheduleConfig?['targetAmountMinor'];
+    return value is int && value > 0 ? value : null;
+  }
+
+  bool hasReachedTarget(int actualSavingsMinor) {
+    final target = targetAmountMinor;
+    return isSmartPlan && target != null && actualSavingsMinor >= target;
+  }
 }

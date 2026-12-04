@@ -228,6 +228,9 @@ class _CountingPlanRepository implements SavingPlanRepository {
   Future<void> archive(String id) async {}
 
   @override
+  Future<void> complete(String id) async {}
+
+  @override
   Future<void> restore(String id, {required String timezoneId}) async {}
 
   @override
@@ -244,4 +247,7 @@ class _CountingPlanRepository implements SavingPlanRepository {
 
   @override
   Future<SavingPlan?> getById(String id) async => null;
+
+  @override
+  Future<List<SavingPlan>> getCompleted() async => [];
 }

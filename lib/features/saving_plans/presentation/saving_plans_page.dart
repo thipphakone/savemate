@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/utils/currency_amount.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../dashboard/presentation/providers/dashboard_providers.dart';
 import '../../savings/domain/services/occurrence_status_calculator.dart';
 import '../../savings/presentation/providers/savings_providers.dart';
 import '../domain/entities/saving_plan.dart';
@@ -17,15 +18,19 @@ class SavingPlansPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(savingPlansProvider);
+    final totals = ref.watch(savingTotalsByPlanProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Saving plans'),
         actions: [
-          TextButton.icon(
-            onPressed: () => context.push('/plans/archived'),
-            icon: const Icon(Icons.archive_outlined),
-            label: const Text('Archived'),
+          PopupMenuButton<String>(
+            tooltip: 'Plan history',
+            onSelected: (value) => context.push('/plans/$value'),
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'archived', child: Text('Archived')),
+              PopupMenuItem(value: 'completed', child: Text('Completed')),
+            ],
           ),
         ],
       ),
@@ -68,20 +73,35 @@ class SavingPlansPage extends ConsumerWidget {
                   padding: const EdgeInsets.all(16),
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) => _SavingPlanCard(
-                    plan: items[index],
-                    onTap: () => context.push(
-                      '/plans/${items[index].id}/edit',
-                      extra: items[index],
-                    ),
-                    onArchive: () => _archive(context, ref, items[index]),
-                    onTogglePause: () =>
-                        _togglePause(context, ref, items[index]),
-                    onTrackOccurrences: () => context.push(
-                      '/plans/${items[index].id}/occurrences',
-                      extra: items[index].name,
-                    ),
-                  ),
+                  itemBuilder: (context, index) {
+                    final plan = items[index];
+                    final savedMinor = totals.maybeWhen(
+                      data: (values) => values
+                          .where(
+                            (value) =>
+                                value.planId == plan.id &&
+                                value.currencyCode == plan.currencyCode,
+                          )
+                          .fold<int>(
+                            0,
+                            (sum, value) => sum + value.amountMinor,
+                          ),
+                      orElse: () => 0,
+                    );
+                    return _SavingPlanCard(
+                      plan: plan,
+                      targetReached: plan.hasReachedTarget(savedMinor),
+                      onTap: () =>
+                          context.push('/plans/${plan.id}/edit', extra: plan),
+                      onArchive: () => _archive(context, ref, plan),
+                      onTogglePause: () => _togglePause(context, ref, plan),
+                      onComplete: () => _complete(context, ref, plan),
+                      onTrackOccurrences: () => context.push(
+                        '/plans/${plan.id}/occurrences',
+                        extra: plan.name,
+                      ),
+                    );
+                  },
                 ),
               ),
       ),
@@ -160,21 +180,67 @@ class SavingPlansPage extends ConsumerWidget {
       );
     }
   }
+
+  Future<void> _complete(
+    BuildContext context,
+    WidgetRef ref,
+    SavingPlan plan,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Complete this plan?'),
+        content: Text(
+          'Complete “${plan.name}”? Existing Savings and Occurrences will be kept, and no more Savings can be added.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Complete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref.read(savingPlanRepositoryProvider).complete(plan.id);
+      ref.invalidate(savingPlansProvider);
+      ref.invalidate(completedSavingPlansProvider);
+      ref.invalidate(dashboardActivePlanCountProvider);
+      ref.invalidate(dashboardMyPlansProvider);
+      ref.invalidate(dashboardTodayOccurrencesProvider);
+      ref.invalidate(dashboardMissedOccurrencesProvider);
+      ref.invalidate(savingOccurrencesByPlanProvider(plan.id));
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not complete the plan: $error')),
+      );
+    }
+  }
 }
 
 class _SavingPlanCard extends StatelessWidget {
   const _SavingPlanCard({
     required this.plan,
+    required this.targetReached,
     required this.onTap,
     required this.onArchive,
     required this.onTogglePause,
+    required this.onComplete,
     required this.onTrackOccurrences,
   });
 
   final SavingPlan plan;
+  final bool targetReached;
   final VoidCallback onTap;
   final VoidCallback onArchive;
   final VoidCallback onTogglePause;
+  final VoidCallback onComplete;
   final VoidCallback onTrackOccurrences;
 
   @override
@@ -196,11 +262,23 @@ class _SavingPlanCard extends StatelessWidget {
               children: [
                 Text(plan.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 4),
-                _planStatusBadge(plan.status),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    _planStatusBadge(plan.status),
+                    if (targetReached)
+                      StatusBadge(
+                        label: 'Target reached',
+                        icon: Icons.flag_circle_outlined,
+                        color: statusBadgeColor(StatusBadgeTone.success),
+                      ),
+                  ],
+                ),
               ],
             ),
             subtitle: Text(
-              '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode} • ${_planScheduleSummary(plan)} • $endDate',
+              '${plan.isSmartPlan ? 'Target ${formatMinorUnits(plan.targetAmountMinor ?? plan.amountMinor, plan.currencyCode)}' : '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} per occurrence'} ${plan.currencyCode} • ${_planScheduleSummary(plan)} • $endDate',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -240,6 +318,13 @@ class _SavingPlanCard extends StatelessWidget {
                     icon: const Icon(Icons.archive_outlined),
                     label: const Text('Archive'),
                   ),
+                if (plan.status == SavingPlanStatus.active ||
+                    plan.status == SavingPlanStatus.paused)
+                  TextButton.icon(
+                    onPressed: onComplete,
+                    icon: const Icon(Icons.task_alt),
+                    label: const Text('Complete'),
+                  ),
               ],
             ),
           ),
@@ -263,6 +348,11 @@ class _SavingPlanCard extends StatelessWidget {
       SavingPlanStatus.archived => (
         'Archived',
         Icons.archive_outlined,
+        statusBadgeColor(StatusBadgeTone.neutral),
+      ),
+      SavingPlanStatus.completed => (
+        'Completed',
+        Icons.task_alt,
         statusBadgeColor(StatusBadgeTone.neutral),
       ),
     };

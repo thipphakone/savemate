@@ -40,6 +40,13 @@ class SavingsLocalDataSource {
       if (occurrence == null) {
         throw SavingOccurrenceNotFoundException(occurrenceId);
       }
+      final plan =
+          await (database.select(database.savingPlans)
+                ..where((table) => table.id.equals(occurrence.planId)))
+              .getSingleOrNull();
+      if (plan?.status == 'completed') {
+        throw SavingPlanCompletedException(occurrence.planId);
+      }
 
       final existingSaving =
           await (database.select(database.savings)

@@ -1,26 +1,35 @@
 import '../../domain/entities/saving_plan.dart';
 import '../../domain/repositories/saving_plan_repository.dart';
 import '../../domain/services/schedule_generator.dart';
+import '../../domain/services/smart_saving_calculator.dart';
 import '../datasources/saving_plan_local_datasource.dart';
 import '../models/saving_plan_model.dart';
 
 class SavingPlanRepositoryImpl implements SavingPlanRepository {
   final SavingPlanLocalDataSource localDataSource;
   final ScheduleGenerator scheduleGenerator;
+  final SmartSavingCalculator smartSavingCalculator;
   final DateTime Function() _now;
 
   SavingPlanRepositoryImpl(
     this.localDataSource, {
     this.scheduleGenerator = const ScheduleGenerator(),
+    this.smartSavingCalculator = const SmartSavingCalculator(),
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
   @override
   Future<void> create(SavingPlan plan) async {
     final model = SavingPlanModel.fromEntity(plan);
-    final scheduledDates = _generateUpcomingDates(plan);
+    final scheduledDates = plan.status == SavingPlanStatus.active
+        ? _generateUpcomingDates(plan)
+        : const <DateTime>[];
 
-    await localDataSource.insertWithOccurrences(model, scheduledDates);
+    await localDataSource.insertWithOccurrences(
+      model,
+      scheduledDates,
+      _plannedAmountsByDate(plan, scheduledDates),
+    );
   }
 
   @override
@@ -32,9 +41,11 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
       (plan) => plan.status == SavingPlanStatus.active,
     )) {
       final model = SavingPlanModel.fromEntity(plan);
+      final dates = _generateUpcomingDates(plan);
       await localDataSource.insertOccurrencesIfMissing(
         model,
-        _generateUpcomingDates(plan),
+        dates,
+        _plannedAmountsByDate(plan, dates),
       );
     }
   }
@@ -58,10 +69,12 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
   @override
   Future<void> update(SavingPlan plan) async {
     final model = SavingPlanModel.fromEntity(plan);
+    final dates = _generateUpcomingDates(plan);
     final updated = await localDataSource.updateWithOccurrences(
       model,
       today: _formatDate(_dateOnly(_now())),
-      scheduledDates: _generateUpcomingDates(plan),
+      scheduledDates: dates,
+      plannedAmountsByDate: _plannedAmountsByDate(plan, dates),
       insertMissing: plan.status == SavingPlanStatus.active,
     );
 
@@ -76,6 +89,16 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
 
     if (!archived) {
       throw StateError('Cannot archive saving plan: $id was not found.');
+    }
+  }
+
+  @override
+  Future<void> complete(String id) async {
+    final completed = await localDataSource.complete(id, _now().toUtc());
+    if (!completed) {
+      throw StateError(
+        'Cannot complete saving plan: $id was not found or is not active.',
+      );
     }
   }
 
@@ -110,6 +133,7 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
     final restored = await localDataSource.restoreWithOccurrences(
       SavingPlanModel.fromEntity(restoredPlan),
       scheduledDates,
+      _plannedAmountsByDate(restoredPlan, scheduledDates),
     );
     if (!restored) {
       throw StateError('Cannot restore saving plan: $id changed state.');
@@ -144,9 +168,11 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
       createdAt: plan.createdAt,
       updatedAt: _now().toUtc(),
     );
+    final scheduledDates = _generateUpcomingDates(resumedPlan);
     final resumed = await localDataSource.resumeWithOccurrences(
       SavingPlanModel.fromEntity(resumedPlan),
-      _generateUpcomingDates(resumedPlan),
+      scheduledDates,
+      _plannedAmountsByDate(resumedPlan, scheduledDates),
     );
     if (!resumed) {
       throw StateError('Cannot resume saving plan: $id was not found.');
@@ -167,6 +193,51 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
     final model = await localDataSource.getById(id);
 
     return model?.toEntity();
+  }
+
+  @override
+  Future<List<SavingPlan>> getCompleted() async =>
+      (await localDataSource.getCompleted())
+          .map((model) => model.toEntity())
+          .toList();
+
+  Map<String, int> _plannedAmountsByDate(
+    SavingPlan plan,
+    List<DateTime> requestedDates,
+  ) {
+    if (!plan.isSmartPlan) {
+      return {
+        for (final date in requestedDates) _formatDate(date): plan.amountMinor,
+      };
+    }
+
+    final target = plan.targetAmountMinor;
+    final endDate = plan.endDate;
+    if (target == null || endDate == null) {
+      throw ArgumentError(
+        'A target-based plan requires a positive target and end date.',
+      );
+    }
+    final allDates = scheduleGenerator.generate(
+      frequency: plan.frequency,
+      startDate: DateTime.parse(plan.startDate),
+      endDate: DateTime.parse(endDate),
+      from: DateTime.parse(plan.startDate),
+      to: DateTime.parse(endDate),
+      scheduleConfig: plan.scheduleConfig,
+    );
+    final allocations = smartSavingCalculator.allocate(
+      targetAmountMinor: target,
+      dates: allDates,
+    );
+    final allByDate = <String, int>{
+      for (var index = 0; index < allDates.length; index++)
+        _formatDate(allDates[index]): allocations[index],
+    };
+    return {
+      for (final date in requestedDates)
+        _formatDate(date): allByDate[_formatDate(date)] ?? plan.amountMinor,
+    };
   }
 
   DateTime _dateOnly(DateTime date) =>

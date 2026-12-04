@@ -34,6 +34,7 @@ void main() {
       ('active-zero', 'active'),
       ('paused', 'paused'),
       ('archived', 'archived'),
+      ('completed', 'completed'),
     ]) {
       await database
           .into(database.savingPlans)
@@ -60,9 +61,11 @@ void main() {
       ('today-saved', 'active', today),
       ('today-pending', 'paused', today),
       ('today-archived', 'archived', today),
+      ('today-completed', 'completed', today),
       ('missed-active', 'active', yesterday),
       ('missed-paused', 'paused', yesterday),
       ('missed-archived', 'archived', yesterday),
+      ('missed-completed', 'completed', yesterday),
       ('missed-but-saved', 'active', twoDaysAgo),
       ('future', 'active', tomorrow),
     ];
@@ -150,34 +153,31 @@ void main() {
     },
   );
 
-  test(
-    'excludes archived plans from Today and Missed while keeping paused plans',
-    () async {
-      final items = await container.read(
-        dashboardMissedOccurrencesProvider.future,
-      );
+  test('excludes archived and completed plans from Today and Missed while keeping paused plans', () async {
+    final items = await container.read(
+      dashboardMissedOccurrencesProvider.future,
+    );
 
-      expect(items.map((item) => item.occurrence.id).toSet(), {
-        'missed-active',
-        'missed-paused',
-      });
-      expect(
-        items.every((item) => item.status == OccurrenceStatus.missed),
-        isTrue,
-      );
-      expect(items.map((item) => item.planName).toSet(), {
-        'active plan',
-        'paused plan',
-      });
-      final today = await container.read(
-        dashboardTodayOccurrencesProvider.future,
-      );
-      expect(today.map((item) => item.occurrence.id).toSet(), {
-        'today-saved',
-        'today-pending',
-      });
-    },
-  );
+    expect(items.map((item) => item.occurrence.id).toSet(), {
+      'missed-active',
+      'missed-paused',
+    });
+    expect(
+      items.every((item) => item.status == OccurrenceStatus.missed),
+      isTrue,
+    );
+    expect(items.map((item) => item.planName).toSet(), {
+      'active plan',
+      'paused plan',
+    });
+    final today = await container.read(
+      dashboardTodayOccurrencesProvider.future,
+    );
+    expect(today.map((item) => item.occurrence.id).toSet(), {
+      'today-saved',
+      'today-pending',
+    });
+  });
 
   test(
     'refreshes the active count when saving plans are invalidated',

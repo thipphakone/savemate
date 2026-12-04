@@ -356,12 +356,22 @@ class _MyPlanTile extends StatelessWidget {
               icon: Icons.play_circle_outline,
               color: statusBadgeColor(StatusBadgeTone.success),
             ),
+            if (plan.hasReachedTarget(
+              summary.totalsByCurrency[plan.currencyCode] ?? 0,
+            ))
+              StatusBadge(
+                label: 'Target reached',
+                icon: Icons.flag_circle_outlined,
+                color: statusBadgeColor(StatusBadgeTone.success),
+              ),
             Text(formatPlanSchedule(plan)),
           ],
         ),
         const SizedBox(height: 6),
         Text(
-          'Planned ${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode}',
+          plan.isSmartPlan
+              ? 'Target ${formatMinorUnits(plan.targetAmountMinor ?? plan.amountMinor, plan.currencyCode)} ${plan.currencyCode}'
+              : 'Planned ${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode}',
         ),
         const SizedBox(height: 6),
         Text('Total saved', style: Theme.of(context).textTheme.labelLarge),
