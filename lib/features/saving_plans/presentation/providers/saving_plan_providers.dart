@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 
 import '../../../../core/database/database_provider.dart';
+import '../../../notifications/presentation/providers/notification_providers.dart';
 import '../../data/datasources/saving_plan_local_datasource.dart';
 import '../../data/repositories/saving_plan_repository_impl.dart';
 import '../../domain/entities/saving_plan.dart';
@@ -22,6 +23,9 @@ final savingPlanRepositoryProvider = Provider<SavingPlanRepository>((ref) {
   return SavingPlanRepositoryImpl(
     ref.watch(savingPlanLocalDataSourceProvider),
     scheduleGenerator: ref.watch(scheduleGeneratorProvider),
+    notificationSynchronizer: ref.watch(
+      notificationLifecycleSynchronizerProvider,
+    ),
   );
 });
 

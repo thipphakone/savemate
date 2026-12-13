@@ -1,0 +1,22 @@
+workflows:
+  savemate-ios-simulator:
+    name: SaveMate iOS Simulator
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      flutter: 3.47.8
+      xcode: 26.1.1
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Check Dart formatting
+        script: dart format --output=none --set-exit-if-changed .
+      - name: Analyze Flutter code
+        script: flutter analyze
+      - name: Run Flutter tests
+        script: flutter test
+      - name: Build unsigned iOS Simulator app
+        script: flutter build ios --simulator --no-codesign
+    artifacts:
+      - build/ios/iphonesimulator/Runner.app
+      - /tmp/xcodebuild_logs/*.log

@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -7,7 +8,33 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    do {
+      try excludeDatabaseDirectoryFromBackup()
+    } catch {
+      NSLog("SaveMate could not apply the database backup exclusion.")
+      return false
+    }
+    UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private func excludeDatabaseDirectoryFromBackup() throws {
+    let applicationSupport = FileManager.default.urls(
+      for: .applicationSupportDirectory,
+      in: .userDomainMask
+    )[0]
+    let databaseDirectory = applicationSupport.appendingPathComponent(
+      "SaveMate",
+      isDirectory: true
+    )
+    try FileManager.default.createDirectory(
+      at: databaseDirectory,
+      withIntermediateDirectories: true
+    )
+    var resourceValues = URLResourceValues()
+    resourceValues.isExcludedFromBackup = true
+    var excludedDirectory = databaseDirectory
+    try excludedDirectory.setResourceValues(resourceValues)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {

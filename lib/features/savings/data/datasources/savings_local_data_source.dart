@@ -152,10 +152,21 @@ class SavingsLocalDataSource {
 
   /// Hard-deletes the Saving record and leaves its occurrence untouched.
   Future<bool> deleteSaving(String id) async {
-    final rowsDeleted = await (database.delete(
-      database.savings,
-    )..where((table) => table.id.equals(id))).go();
-    return rowsDeleted > 0;
+    return await deleteSavingAndGetOccurrenceId(id) != null;
+  }
+
+  /// Deletes a Saving transactionally and returns its preserved occurrence ID.
+  Future<String?> deleteSavingAndGetOccurrenceId(String id) async {
+    return database.transaction(() async {
+      final existing = await (database.select(
+        database.savings,
+      )..where((table) => table.id.equals(id))).getSingleOrNull();
+      if (existing == null) return null;
+      final rowsDeleted = await (database.delete(
+        database.savings,
+      )..where((table) => table.id.equals(id))).go();
+      return rowsDeleted == 0 ? null : existing.occurrenceId;
+    });
   }
 
   Future<SavingModel?> getSavingById(String id) async {

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="app_flutter/savemate.sqlite" />
+        <exclude domain="file" path="app_flutter/savemate.sqlite-wal" />
+        <exclude domain="file" path="app_flutter/savemate.sqlite-shm" />
+        <exclude domain="file" path="app_flutter/savemate.sqlite-journal" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="app_flutter/savemate.sqlite" />
+        <exclude domain="file" path="app_flutter/savemate.sqlite-wal" />
+        <exclude domain="file" path="app_flutter/savemate.sqlite-shm" />
+        <exclude domain="file" path="app_flutter/savemate.sqlite-journal" />
+    </device-transfer>
+</data-extraction-rules>

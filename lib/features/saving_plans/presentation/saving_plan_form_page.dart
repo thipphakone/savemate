@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/utils/currency_amount.dart';
+import '../../notifications/domain/entities/reminder_configuration.dart';
+import '../../notifications/domain/services/notification_permission_manager.dart';
+import '../../notifications/presentation/providers/notification_providers.dart';
 import '../../savings/presentation/providers/savings_providers.dart';
 import '../domain/entities/saving_plan.dart';
 import '../domain/services/schedule_generator.dart';
@@ -35,6 +38,14 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
   late Set<int> _weekdays;
   late bool _isSmartPlan;
   bool _isSaving = false;
+  bool _saveCompleted = false;
+  bool _reminderEnabled = false;
+  bool _reminderLoading = false;
+  int _daysBefore = 1;
+  TimeOfDay _reminderTime = const TimeOfDay(hour: 8, minute: 0);
+  ReminderConfiguration? _storedReminder;
+  NotificationPermissionStatus? _permissionStatus;
+  String? _reminderLoadError;
 
   bool get _isEditing => widget.initialPlan != null;
 
@@ -77,6 +88,52 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
     _weekdays = selectedDays is List
         ? selectedDays.whereType<int>().toSet()
         : {DateTime.monday};
+    if (plan != null) {
+      _reminderLoading = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _loadReminder(plan.id),
+      );
+    }
+  }
+
+  Future<void> _loadReminder(String planId) async {
+    try {
+      final reminder = await ref.read(
+        reminderConfigurationProvider(planId).future,
+      );
+      NotificationPermissionStatus? status;
+      if (reminder?.enabled == true) {
+        try {
+          status = await ref
+              .read(notificationPermissionManagerProvider)
+              .permissionStatus();
+        } catch (_) {
+          status = NotificationPermissionStatus.unknown;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _storedReminder = reminder;
+        _reminderEnabled = reminder?.enabled ?? false;
+        _daysBefore = reminder?.daysBefore ?? 1;
+        final parts = reminder?.reminderTime.split(':');
+        if (parts != null && parts.length == 2) {
+          _reminderTime = TimeOfDay(
+            hour: int.parse(parts[0]),
+            minute: int.parse(parts[1]),
+          );
+        }
+        _permissionStatus = status;
+        _reminderLoadError = null;
+        _reminderLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _reminderLoading = false;
+        _reminderLoadError = 'Could not load reminder settings: $error';
+      });
+    }
   }
 
   @override
@@ -231,16 +288,72 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
                 'End date must be on or after the start date.',
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
+            const Divider(height: 28),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Reminder'),
+              subtitle: const Text('Get a generic reminder before saving.'),
+              value: _reminderEnabled,
+              onChanged: _reminderLoading
+                  ? null
+                  : (value) => setState(() => _reminderEnabled = value),
+            ),
+            if (_reminderEnabled) ...[
+              DropdownButtonFormField<int>(
+                key: ValueKey(_daysBefore),
+                initialValue: _daysBefore,
+                decoration: const InputDecoration(labelText: 'Days before'),
+                items: const [0, 1, 2, 3, 7]
+                    .map(
+                      (days) => DropdownMenuItem(
+                        value: days,
+                        child: Text('$days ${days == 1 ? 'day' : 'days'}'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (days) {
+                  if (days != null) setState(() => _daysBefore = days);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Reminder time'),
+                subtitle: Text(_reminderTime.format(context)),
+                trailing: const Icon(Icons.schedule),
+                onTap: _pickReminderTime,
+              ),
+              if (_permissionStatus != null)
+                Text(
+                  _permissionMessage(_permissionStatus!),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+            if (_reminderLoading) const LinearProgressIndicator(),
+            if (_reminderLoadError != null)
+              Text(
+                _reminderLoadError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             const SizedBox(height: 20),
             FilledButton.icon(
-              onPressed: _isSaving ? null : _save,
+              onPressed:
+                  _isSaving ||
+                      _saveCompleted ||
+                      _reminderLoading ||
+                      _reminderLoadError != null
+                  ? null
+                  : _save,
               icon: _isSaving
                   ? const SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.check),
-              label: Text(_isEditing ? 'Save changes' : 'Create plan'),
+              label: Text(
+                _saveCompleted
+                    ? 'Saved'
+                    : (_isEditing ? 'Save changes' : 'Create plan'),
+              ),
             ),
           ],
         ),
@@ -416,6 +529,27 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
     });
   }
 
+  Future<void> _pickReminderTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _reminderTime,
+    );
+    if (picked != null && mounted) setState(() => _reminderTime = picked);
+  }
+
+  String _permissionMessage(
+    NotificationPermissionStatus status,
+  ) => switch (status) {
+    NotificationPermissionStatus.granted => 'Notifications are allowed.',
+    NotificationPermissionStatus.denied => 'Notifications are blocked. The reminder is saved; allow notifications in system settings.',
+    NotificationPermissionStatus.systemDisabled =>
+      'Notifications are turned off in system settings. The reminder is saved.',
+    NotificationPermissionStatus.notDetermined =>
+      'Notification permission has not been requested.',
+    NotificationPermissionStatus.unknown =>
+      'Notification permission status is unavailable. The reminder is saved.',
+  };
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     if (_frequency == SavingFrequency.weekly && _weekdays.isEmpty) {
@@ -457,6 +591,7 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
     }
 
     setState(() => _isSaving = true);
+    var planPersisted = false;
     try {
       final now = DateTime.now();
       ref.invalidate(deviceTimezoneIdProvider);
@@ -508,17 +643,56 @@ class _SavingPlanFormPageState extends ConsumerState<SavingPlanFormPage> {
 
       final repository = ref.read(savingPlanRepositoryProvider);
       if (oldPlan == null) {
-        await repository.create(plan);
+        await repository.create(plan, synchronizeNotifications: false);
       } else {
-        await repository.update(plan);
+        await repository.update(plan, synchronizeNotifications: false);
+      }
+      planPersisted = true;
+      NotificationPermissionStatus? permissionStatus;
+      final storedReminder = _storedReminder;
+      if (_reminderEnabled || storedReminder != null) {
+        final time =
+            '${_reminderTime.hour.toString().padLeft(2, '0')}:${_reminderTime.minute.toString().padLeft(2, '0')}';
+        permissionStatus = await ref
+            .read(reminderConfigurationManagerProvider)
+            .save(
+              ReminderConfiguration(
+                id: storedReminder?.id ?? const Uuid().v4(),
+                planId: plan.id,
+                enabled: _reminderEnabled,
+                daysBefore: _daysBefore,
+                reminderTime: time,
+                createdAt: storedReminder?.createdAt ?? now.toUtc(),
+                updatedAt: now.toUtc(),
+              ),
+            );
       }
       ref.invalidate(savingPlansProvider);
+      ref.invalidate(reminderConfigurationProvider(plan.id));
       if (oldPlan != null && oldPlan.name != plan.name) {
         ref.invalidate(recentSavingActivitiesProvider);
       }
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) {
+        if (permissionStatus != null &&
+            permissionStatus != NotificationPermissionStatus.granted) {
+          setState(() {
+            _permissionStatus = permissionStatus;
+            _saveCompleted = true;
+          });
+        } else {
+          Navigator.of(context).pop();
+        }
+      }
     } catch (error) {
       if (!mounted) return;
+      if (planPersisted) {
+        setState(() {
+          _saveCompleted = true;
+          _reminderLoadError =
+              'The Plan was saved, but its Reminder settings could not be saved: $error';
+        });
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not save the plan: $error')),
       );

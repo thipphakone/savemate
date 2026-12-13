@@ -2,7 +2,7 @@ import '../entities/saving_plan.dart';
 
 abstract interface class SavingPlanRepository {
   // Create a new saving plan.
-  Future<void> create(SavingPlan plan);
+  Future<void> create(SavingPlan plan, {bool synchronizeNotifications = true});
 
   // Extend the upcoming occurrence window for all non-archived plans.
   Future<void> refreshUpcomingOccurrences({required String timezoneId});
@@ -10,7 +10,7 @@ abstract interface class SavingPlanRepository {
   // Update an existing saving plan.
   // The implementation must preserve historical occurrences
   // and update affected future occurrences atomically.
-  Future<void> update(SavingPlan plan);
+  Future<void> update(SavingPlan plan, {bool synchronizeNotifications = true});
 
   // Archive a plan without deleting its history.
   Future<void> archive(String id);

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/database/database_provider.dart';
 import '../../../../core/platform/device_timezone_events.dart';
+import '../../../notifications/presentation/providers/notification_providers.dart';
 import '../../data/datasources/savings_local_data_source.dart';
 import '../../data/repositories/saving_occurrence_repository_impl.dart';
 import '../../data/repositories/saving_repository_impl.dart';
@@ -25,7 +26,12 @@ final savingsLocalDataSourceProvider = Provider<SavingsLocalDataSource>(
 );
 
 final savingRepositoryProvider = Provider<SavingRepository>(
-  (ref) => SavingRepositoryImpl(ref.watch(savingsLocalDataSourceProvider)),
+  (ref) => SavingRepositoryImpl(
+    ref.watch(savingsLocalDataSourceProvider),
+    notificationSynchronizer: ref.watch(
+      notificationLifecycleSynchronizerProvider,
+    ),
+  ),
 );
 
 const recentSavingActivitiesLimit = 5;

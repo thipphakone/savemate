@@ -1,7 +1,44 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val userHomeDirectory = System.getenv("USERPROFILE")?.takeIf { it.isNotBlank() }
+    ?: System.getProperty("user.home")
+val signingPropertiesFile = File(userHomeDirectory, ".android-signing/key.properties")
+val requiredSigningProperties = listOf("storeFile", "keyAlias", "storePassword", "keyPassword")
+val signingProperties = Properties()
+var releaseSigningError: String? = null
+if (!signingPropertiesFile.isFile) {
+    releaseSigningError = "Production signing properties are missing."
+} else {
+    try {
+        signingPropertiesFile.inputStream().use { signingProperties.load(it) }
+        val missingSigningProperties = requiredSigningProperties.filter {
+            signingProperties.getProperty(it)?.isNotBlank() != true
+        }
+        if (missingSigningProperties.isNotEmpty()) {
+            releaseSigningError =
+                "Production signing properties are missing: ${missingSigningProperties.joinToString()}."
+        }
+    } catch (_: Exception) {
+        releaseSigningError = "Production signing properties could not be read."
+    }
+}
+
+val releaseKeystoreFile = if (releaseSigningError == null) {
+    val configuredKeystore = File(signingProperties.getProperty("storeFile"))
+    if (configuredKeystore.isAbsolute) configuredKeystore
+    else File(signingPropertiesFile.parentFile, configuredKeystore.path)
+} else {
+    null
+}
+if (releaseSigningError == null && releaseKeystoreFile?.isFile != true) {
+    releaseSigningError = "The production keystore referenced by storeFile does not exist."
 }
 
 android {
@@ -10,13 +47,14 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.savemate"
+        multiDexEnabled = true
+        applicationId = "com.savemate.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -29,13 +67,46 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    signingConfigs {
+        if (releaseSigningError == null) {
+            create("productionRelease") {
+                storeFile = releaseKeystoreFile
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
         }
     }
+
+    buildTypes {
+        release {
+            signingConfig = if (releaseSigningError == null) {
+                signingConfigs.getByName("productionRelease")
+            } else {
+                null
+            }
+        }
+    }
+}
+
+val verifyProductionReleaseSigning = tasks.register("verifyProductionReleaseSigning") {
+    doLast {
+        releaseSigningError?.let { problem ->
+            throw GradleException(
+                "$problem Add a valid key.properties and production keystore under .android-signing to build Release.",
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name != "verifyProductionReleaseSigning" && name.contains("Release")) {
+        dependsOn(verifyProductionReleaseSigning)
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 kotlin {

@@ -1,7 +1,10 @@
+import 'dart:developer' as developer;
+
 import '../../domain/entities/saving_plan.dart';
 import '../../domain/repositories/saving_plan_repository.dart';
 import '../../domain/services/schedule_generator.dart';
 import '../../domain/services/smart_saving_calculator.dart';
+import '../../../notifications/domain/services/notification_lifecycle_synchronizer.dart';
 import '../datasources/saving_plan_local_datasource.dart';
 import '../models/saving_plan_model.dart';
 
@@ -9,17 +12,22 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
   final SavingPlanLocalDataSource localDataSource;
   final ScheduleGenerator scheduleGenerator;
   final SmartSavingCalculator smartSavingCalculator;
+  final NotificationLifecycleSynchronizer? notificationSynchronizer;
   final DateTime Function() _now;
 
   SavingPlanRepositoryImpl(
     this.localDataSource, {
     this.scheduleGenerator = const ScheduleGenerator(),
     this.smartSavingCalculator = const SmartSavingCalculator(),
+    this.notificationSynchronizer,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
   @override
-  Future<void> create(SavingPlan plan) async {
+  Future<void> create(
+    SavingPlan plan, {
+    bool synchronizeNotifications = true,
+  }) async {
     final model = SavingPlanModel.fromEntity(plan);
     final scheduledDates = plan.status == SavingPlanStatus.active
         ? _generateUpcomingDates(plan)
@@ -30,6 +38,7 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
       scheduledDates,
       _plannedAmountsByDate(plan, scheduledDates),
     );
+    if (synchronizeNotifications) await _syncAll();
   }
 
   @override
@@ -67,7 +76,10 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
   }
 
   @override
-  Future<void> update(SavingPlan plan) async {
+  Future<void> update(
+    SavingPlan plan, {
+    bool synchronizeNotifications = true,
+  }) async {
     final model = SavingPlanModel.fromEntity(plan);
     final dates = _generateUpcomingDates(plan);
     final updated = await localDataSource.updateWithOccurrences(
@@ -81,6 +93,7 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
     if (!updated) {
       throw StateError('Cannot update saving plan: ${plan.id} was not found.');
     }
+    if (synchronizeNotifications) await _syncAll();
   }
 
   @override
@@ -90,6 +103,7 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
     if (!archived) {
       throw StateError('Cannot archive saving plan: $id was not found.');
     }
+    await _syncPlan(id);
   }
 
   @override
@@ -100,6 +114,7 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
         'Cannot complete saving plan: $id was not found or is not active.',
       );
     }
+    await _syncPlan(id);
   }
 
   @override
@@ -138,6 +153,11 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
     if (!restored) {
       throw StateError('Cannot restore saving plan: $id changed state.');
     }
+    if (restoredStatus == SavingPlanStatus.active) {
+      await _syncAll();
+    } else {
+      await _syncPlan(id);
+    }
   }
 
   @override
@@ -146,6 +166,7 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
     if (!paused) {
       throw StateError('Cannot pause saving plan: $id was not found.');
     }
+    await _syncPlan(id);
   }
 
   @override
@@ -176,6 +197,38 @@ class SavingPlanRepositoryImpl implements SavingPlanRepository {
     );
     if (!resumed) {
       throw StateError('Cannot resume saving plan: $id was not found.');
+    }
+    await _syncAll();
+  }
+
+  Future<void> _syncPlan(String id) async {
+    await _sync(() => notificationSynchronizer?.reconcilePlan(id), 'Plan $id');
+  }
+
+  Future<void> _syncAll() async {
+    await _sync(notificationSynchronizer?.reconcileAll, 'Saving Plans');
+  }
+
+  Future<void> _sync(
+    Future<NotificationLifecycleSyncResult>? Function()? operation,
+    String source,
+  ) async {
+    try {
+      final result = await operation?.call();
+      if (result != null && !result.succeeded) {
+        developer.log(
+          '$source mutation succeeded, but its reminder schedule needs reconciliation.',
+          name: 'savemate.notifications',
+          error: result.error ?? result.reconciliation,
+        );
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        '$source mutation succeeded, but reminder synchronization failed.',
+        name: 'savemate.notifications',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 

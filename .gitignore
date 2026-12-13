@@ -18,6 +18,8 @@ migrate_working_dir/
 *.iws
 .idea/
 
+
+
 # The .vscode folder contains launch configuration and tasks you configure in
 # VS Code which you may wish to be included in version control, so this line
 # is commented out by default.
@@ -30,7 +32,7 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
-/build/
+**/build/
 /coverage/
 
 # Symbolication related
@@ -43,6 +45,37 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Android signing credentials
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.mobileprovision
+*.provisionprofile
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+service-account*.json
+*-service-account*.json
+firebase-adminsdk-*.json
+
+# Machine-specific Flutter and platform files
+.flutter-plugins
+
+# Local SQLite databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
 
 # Widget Preview related
 .widget_preview/
