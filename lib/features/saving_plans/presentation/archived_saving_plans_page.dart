@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_amount.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -117,18 +118,38 @@ class ArchivedSavingPlansPage extends ConsumerWidget {
                               const SizedBox(height: 6),
                               Text(
                                 '${formatPlanSchedule(plan)} · Planned ${formatMinorUnits(plan.amountMinor, plan.currencyCode)} ${plan.currencyCode}',
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      fontFeatures: AppTheme.tabularNumbers,
+                                    ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
                               Text(
                                 'Total saved',
-                                style: Theme.of(context).textTheme.labelLarge,
+                                style: Theme.of(context).textTheme.labelMedium,
                               ),
+                              const SizedBox(height: 2),
                               if (amounts.isEmpty)
-                                Text('0 ${plan.currencyCode}')
+                                Text(
+                                  '0 ${plan.currencyCode}',
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(
+                                        fontFeatures: AppTheme.tabularNumbers,
+                                      ),
+                                )
                               else
                                 for (final total in amounts)
                                   Text(
                                     '${formatMinorUnits(total.amountMinor, total.currencyCode)} ${total.currencyCode}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                          fontFeatures: AppTheme.tabularNumbers,
+                                        ),
                                   ),
                               Text(
                                 '$savingCount ${savingCount == 1 ? 'Saving record' : 'Saving records'}',

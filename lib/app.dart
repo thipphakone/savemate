@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
 import 'core/platform/device_timezone_events.dart';
+import 'core/theme/app_theme.dart';
 import 'features/notifications/domain/services/notification_permission_manager.dart';
 import 'features/notifications/domain/services/notification_lifecycle_synchronizer.dart';
 import 'features/notifications/presentation/providers/notification_providers.dart';
@@ -117,10 +118,8 @@ class _SaveMateAppState extends ConsumerState<SaveMateApp> {
     return MaterialApp.router(
       title: 'SaveMate',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-      ),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       routerConfig: appRouter,
     );
   }

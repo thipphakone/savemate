@@ -18,29 +18,42 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final badgeSize = compact ? 44.0 : 64.0;
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: compact ? 8 : 24, horizontal: 8),
+      padding: EdgeInsets.symmetric(
+        vertical: compact ? 10 : 28,
+        horizontal: 12,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
-            size: compact ? 28 : 44,
-            color: Theme.of(context).colorScheme.primary,
+          Container(
+            width: badgeSize,
+            height: badgeSize,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.10),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: compact ? 22 : 30, color: scheme.primary),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             title,
-            style: Theme.of(context).textTheme.titleMedium,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: scheme.onSurface,
+            ),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 4),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: scheme.onSurfaceVariant, height: 1.4),
           ),
-          if (action != null) ...[const SizedBox(height: 12), action!],
+          if (action != null) ...[const SizedBox(height: 14), action!],
         ],
       ),
     );

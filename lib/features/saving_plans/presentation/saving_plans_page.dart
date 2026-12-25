@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_amount.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -90,6 +91,7 @@ class SavingPlansPage extends ConsumerWidget {
                     );
                     return _SavingPlanCard(
                       plan: plan,
+                      savedMinor: savedMinor,
                       targetReached: plan.hasReachedTarget(savedMinor),
                       onTap: () =>
                           context.push('/plans/${plan.id}/edit', extra: plan),
@@ -227,6 +229,7 @@ class SavingPlansPage extends ConsumerWidget {
 class _SavingPlanCard extends StatelessWidget {
   const _SavingPlanCard({
     required this.plan,
+    required this.savedMinor,
     required this.targetReached,
     required this.onTap,
     required this.onArchive,
@@ -236,6 +239,7 @@ class _SavingPlanCard extends StatelessWidget {
   });
 
   final SavingPlan plan;
+  final int savedMinor;
   final bool targetReached;
   final VoidCallback onTap;
   final VoidCallback onArchive;
@@ -245,23 +249,49 @@ class _SavingPlanCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final endDate = plan.endDate == null
         ? 'No end date'
         : 'Ends ${plan.endDate}';
+    final targetMinor = plan.targetAmountMinor;
+    final hasTargetProgress =
+        plan.isSmartPlan && targetMinor != null && targetMinor > 0;
+    final progress = hasTargetProgress
+        ? (savedMinor / targetMinor).clamp(0.0, 1.0)
+        : 0.0;
 
     return Card(
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
             onTap: onTap,
-            leading: const CircleAvatar(child: Icon(Icons.savings_outlined)),
+            leading: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.11),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Icon(
+                Icons.savings_outlined,
+                color: scheme.primary,
+                size: 22,
+              ),
+            ),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(plan.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 4),
+                Text(
+                  plan.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 4,
@@ -277,52 +307,79 @@ class _SavingPlanCard extends StatelessWidget {
                 ),
               ],
             ),
-            subtitle: Text(
-              '${plan.isSmartPlan ? 'Target ${formatMinorUnits(plan.targetAmountMinor ?? plan.amountMinor, plan.currencyCode)}' : '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} per occurrence'} ${plan.currencyCode} • ${_planScheduleSummary(plan)} • $endDate',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                '${plan.isSmartPlan ? 'Target ${formatMinorUnits(plan.targetAmountMinor ?? plan.amountMinor, plan.currencyCode)}' : '${formatMinorUnits(plan.amountMinor, plan.currencyCode)} per occurrence'} ${plan.currencyCode} • ${_planScheduleSummary(plan)} • $endDate',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(fontFeatures: AppTheme.tabularNumbers),
+              ),
             ),
             trailing: null,
           ),
+          if (hasTargetProgress)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 7,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${formatMinorUnits(savedMinor, plan.currencyCode)} / ${formatMinorUnits(targetMinor, plan.currencyCode)} ${plan.currencyCode} (${(progress * 100).round()}%)',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(fontFeatures: AppTheme.tabularNumbers),
+                  ),
+                ],
+              ),
+            ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Wrap(
               spacing: 8,
               runSpacing: 4,
               children: [
                 FilledButton.tonalIcon(
                   onPressed: onTrackOccurrences,
-                  icon: const Icon(Icons.list_alt),
+                  icon: const Icon(Icons.list_alt, size: 18),
                   label: const Text('Track'),
                 ),
                 OutlinedButton.icon(
                   onPressed: onTap,
-                  icon: const Icon(Icons.edit_outlined),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
                   label: const Text('Edit'),
                 ),
                 if (plan.status == SavingPlanStatus.active)
                   TextButton.icon(
                     onPressed: onTogglePause,
-                    icon: const Icon(Icons.pause_circle_outline),
+                    icon: const Icon(Icons.pause_circle_outline, size: 18),
                     label: const Text('Pause'),
                   )
                 else if (plan.status == SavingPlanStatus.paused)
                   TextButton.icon(
                     onPressed: onTogglePause,
-                    icon: const Icon(Icons.play_circle_outline),
+                    icon: const Icon(Icons.play_circle_outline, size: 18),
                     label: const Text('Resume'),
                   ),
                 if (plan.status != SavingPlanStatus.archived)
                   TextButton.icon(
                     onPressed: onArchive,
-                    icon: const Icon(Icons.archive_outlined),
+                    icon: const Icon(Icons.archive_outlined, size: 18),
                     label: const Text('Archive'),
                   ),
                 if (plan.status == SavingPlanStatus.active ||
                     plan.status == SavingPlanStatus.paused)
                   TextButton.icon(
                     onPressed: onComplete,
-                    icon: const Icon(Icons.task_alt),
+                    icon: const Icon(Icons.task_alt, size: 18),
                     label: const Text('Complete'),
                   ),
               ],
