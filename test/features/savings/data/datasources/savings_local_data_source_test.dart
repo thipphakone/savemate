@@ -483,6 +483,19 @@ void main() {
       'USD': 1070,
     });
 
+    // Completing a plan removes its savings from overall totals while keeping
+    // its historical per-plan total intact.
+    await (database.update(database.savingPlans)
+          ..where((table) => table.id.equals('usd-plan')))
+        .write(const SavingPlansCompanion(status: Value('completed')));
+    expect(await dataSource.getSavingTotalsByCurrency(), {
+      'LAK': 1555,
+      'USD': 71,
+    });
+    await (database.update(database.savingPlans)
+          ..where((table) => table.id.equals('usd-plan')))
+        .write(const SavingPlansCompanion(status: Value('active')));
+
     final totalsByPlan = await dataSource.getSavingTotalsByPlan();
     final totalsByPlanAndCurrency = {
       for (final total in totalsByPlan)

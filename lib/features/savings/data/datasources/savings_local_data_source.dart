@@ -205,11 +205,21 @@ class SavingsLocalDataSource {
   }
 
   Future<Map<String, int>> getSavingTotalsByCurrency() async {
-    final currencyCode = database.savings.currencyCode;
-    final totalAmount = database.savings.amountMinor.sum();
+    final savings = database.savings;
+    final occurrences = database.savingOccurrences;
+    final plans = database.savingPlans;
+    final currencyCode = savings.currencyCode;
+    final totalAmount = savings.amountMinor.sum();
     final rows =
-        await (database.selectOnly(database.savings)
+        await (database.selectOnly(savings).join([
+                innerJoin(
+                  occurrences,
+                  occurrences.id.equalsExp(savings.occurrenceId),
+                ),
+                innerJoin(plans, plans.id.equalsExp(occurrences.planId)),
+              ])
               ..addColumns([currencyCode, totalAmount])
+              ..where(plans.status.isNotValue('completed'))
               ..groupBy([currencyCode]))
             .get();
 

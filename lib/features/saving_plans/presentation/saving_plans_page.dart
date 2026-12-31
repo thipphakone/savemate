@@ -212,6 +212,7 @@ class SavingPlansPage extends ConsumerWidget {
       await ref.read(savingPlanRepositoryProvider).complete(plan.id);
       ref.invalidate(savingPlansProvider);
       ref.invalidate(completedSavingPlansProvider);
+      ref.invalidate(savingTotalsByCurrencyProvider);
       ref.invalidate(dashboardActivePlanCountProvider);
       ref.invalidate(dashboardMyPlansProvider);
       ref.invalidate(dashboardTodayOccurrencesProvider);
